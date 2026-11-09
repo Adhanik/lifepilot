@@ -9,6 +9,7 @@ const timePresets = [{ label: 'Morning', sublabel: '9:00 AM', hour: 9 }, { label
 
 export function DueDateTimeFields({ dueAt, dueHasTime, onChange }: Props) {
   const [picker, setPicker] = useState<'date' | 'time' | null>(null);
+  const [draftTime, setDraftTime] = useState<Date | null>(null);
   const now = new Date();
   const isToday = sameDay(dueAt, now);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -32,6 +33,9 @@ export function DueDateTimeFields({ dueAt, dueHasTime, onChange }: Props) {
       const next = new Date(dueAt ?? new Date());
       next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
       onChange(next, dueHasTime);
+    } else if (Platform.OS === 'ios') {
+      // Keep wheel changes as a draft until the user explicitly confirms them.
+      setDraftTime(date);
     } else {
       const next = new Date(dueAt ?? new Date());
       next.setHours(date.getHours(), date.getMinutes(), 0, 0);
@@ -51,9 +55,23 @@ export function DueDateTimeFields({ dueAt, dueHasTime, onChange }: Props) {
       <View style={styles.headingRow}><Text style={styles.label}>DUE TIME</Text><Pressable accessibilityRole="button" onPress={() => { onChange(dueAt, false); setPicker(null); }}><Text style={styles.clear}>Any time</Text></Pressable></View>
       <View style={styles.choices}>
         {timePresets.map((item) => <Choice key={item.label} label={item.label} sublabel={item.sublabel} selected={preset?.label === item.label} onPress={() => { selectTime(item.hour); setPicker(null); }} />)}
-        <Choice label="Custom Time" sublabel={dueHasTime && !preset ? dueAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Choose'} selected={dueHasTime && !preset} onPress={() => { onChange(dueAt, true); setPicker(picker === 'time' ? null : 'time'); }} />
+        <Choice label="Custom Time" sublabel={dueHasTime && !preset ? dueAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Choose'} selected={dueHasTime && !preset} onPress={() => { if (picker === 'time') { setPicker(null); setDraftTime(null); } else { setDraftTime(new Date(dueAt)); setPicker('time'); } }} />
       </View>
-      {picker === 'time' ? <Picker value={dueAt} mode="time" onChange={changePicker} onDone={() => setPicker(null)} /> : null}
+      {picker === 'time' ? <Card style={styles.picker}>
+        <Text style={styles.pickerTitle}>Choose a time</Text>
+        <DateTimePicker value={draftTime ?? dueAt} mode="time" display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={changePicker} />
+        <View style={styles.pickerActions}>
+          <Button label="Cancel" variant="secondary" style={styles.pickerButton} onPress={() => { setPicker(null); setDraftTime(null); }} />
+          <Button label={Platform.OS === 'ios' ? 'Confirm time' : 'Done'} style={styles.pickerButton} onPress={() => {
+            if (draftTime) {
+              const next = new Date(dueAt);
+              next.setHours(draftTime.getHours(), draftTime.getMinutes(), 0, 0);
+              onChange(next, true);
+            }
+            setPicker(null); setDraftTime(null);
+          }} />
+        </View>
+      </Card> : null}
     </> : null}
   </>;
 }
@@ -70,4 +88,5 @@ const styles = StyleSheet.create({
   choice: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill }, choiceSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   choiceText: { ...typography.bodySmall, color: colors.text }, choiceTextSelected: { color: colors.primary, fontWeight: '600' }, sublabel: { ...typography.caption, fontSize: 10 },
   selectedDate: { ...typography.bodySmall, color: colors.primary }, optionalText: typography.bodySmall, picker: { paddingBottom: spacing.md, gap: spacing.sm },
+  pickerTitle: { ...typography.subheading, textAlign: 'center' }, pickerActions: { flexDirection: 'row', gap: spacing.sm }, pickerButton: { flex: 1 },
 });
