@@ -14,6 +14,7 @@ export type Task = {
   priority: Priority;
   status: TaskStatus;
   dueAt: string | null;
+  dueHasTime: boolean;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -21,7 +22,7 @@ export type Task = {
   revision: number;
 };
 
-export type TaskInput = Pick<Task, 'title' | 'description' | 'category' | 'priority' | 'status' | 'dueAt'>;
+export type TaskInput = Pick<Task, 'title' | 'description' | 'category' | 'priority' | 'status' | 'dueAt' | 'dueHasTime'>;
 
 export type TaskRow = {
   id: string;
@@ -31,6 +32,7 @@ export type TaskRow = {
   priority: Priority;
   status: TaskStatus;
   due_at: string | null;
+  due_has_time: number;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -47,6 +49,7 @@ export function toTask(row: TaskRow): Task {
     priority: row.priority,
     status: row.status,
     dueAt: row.due_at,
+    dueHasTime: row.due_has_time === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,

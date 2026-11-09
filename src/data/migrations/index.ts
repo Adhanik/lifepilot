@@ -1,7 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { createTasks } from './001_create_tasks';
+import { addDueTimePrecision } from './002_add_due_time_precision';
 
-const migrations = [{ version: 1, sql: createTasks }];
+const migrations = [{ version: 1, sql: createTasks }, { version: 2, sql: addDueTimePrecision }];
 
 export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');

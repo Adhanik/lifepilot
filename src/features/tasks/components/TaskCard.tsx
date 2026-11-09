@@ -30,7 +30,7 @@ export function TaskCard({ task }: { task: Task }) {
         style={({ pressed }) => [styles.content, pressed && styles.pressed]}
       >
         <Text style={[typography.subheading, completed && styles.completed]}>{task.title}</Text>
-        <Text style={[typography.bodySmall, overdue && styles.overdue]}>{formatDueDate(task.dueAt)}{task.category ? ` · ${task.category}` : ''}</Text>
+        <Text style={[typography.bodySmall, overdue && styles.overdue]}>{formatDueDate(task)}{task.category ? ` · ${task.category}` : ''}</Text>
         <View style={styles.badges}>
           <Badge label={completed ? 'COMPLETED' : task.status === 'waiting' ? 'WAITING' : task.priority === 'none' ? 'ACTIVE' : task.priority.toUpperCase()} tone={completed || task.status === 'waiting' ? 'neutral' : overdue || task.priority === 'high' ? 'orange' : 'green'} />
         </View>

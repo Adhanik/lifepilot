@@ -21,10 +21,11 @@ export function isDueToday(task: Task, now = new Date()): boolean {
   return date >= startOfToday(now) && date < tomorrow;
 }
 
-export function formatDueDate(value: string | null): string {
-  if (!value) return 'No deadline';
-  const date = new Date(value);
+export function formatDueDate(task: Task): string {
+  if (!task.dueAt) return 'No deadline';
+  const date = new Date(task.dueAt);
   const dateLabel = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (!task.dueHasTime) return `Due ${dateLabel} · Any time`;
   const timeLabel = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return `Due ${dateLabel} · ${timeLabel}`;
 }

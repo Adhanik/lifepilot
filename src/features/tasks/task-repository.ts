@@ -13,19 +13,19 @@ export async function listTasks(db: SQLiteDatabase): Promise<Task[]> {
 export async function createTask(db: SQLiteDatabase, id: string, input: TaskInput, timestamp: string): Promise<void> {
   await db.runAsync(
     `INSERT INTO tasks
-      (id, title, description, category, priority, status, due_at, created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, input.title, input.description, input.category, input.priority, input.status, input.dueAt,
+      (id, title, description, category, priority, status, due_at, due_has_time, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, input.title, input.description, input.category, input.priority, input.status, input.dueAt, input.dueHasTime ? 1 : 0,
     timestamp, timestamp, input.status === 'completed' ? timestamp : null,
   );
 }
 
 export async function updateTask(db: SQLiteDatabase, id: string, input: TaskInput, timestamp: string): Promise<void> {
   await db.runAsync(
-    `UPDATE tasks SET title = ?, description = ?, category = ?, priority = ?, status = ?, due_at = ?,
+    `UPDATE tasks SET title = ?, description = ?, category = ?, priority = ?, status = ?, due_at = ?, due_has_time = ?,
        updated_at = ?, completed_at = ?, revision = revision + 1
      WHERE id = ? AND deleted_at IS NULL`,
-    input.title, input.description, input.category, input.priority, input.status, input.dueAt,
+    input.title, input.description, input.category, input.priority, input.status, input.dueAt, input.dueHasTime ? 1 : 0,
     timestamp, input.status === 'completed' ? timestamp : null, id,
   );
 }

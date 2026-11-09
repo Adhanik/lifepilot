@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { DueDateTimeFields } from './DueDateTimeFields';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categories, priorities, Task, TaskInput } from '../task-model';
@@ -16,20 +16,13 @@ export function TaskForm({ task }: { task?: Task }) {
   const [priority, setPriority] = useState(task?.priority ?? 'none');
   const [status, setStatus] = useState(task?.status ?? 'active');
   const [dueAt, setDueAt] = useState(task?.dueAt ? new Date(task.dueAt) : null);
-  const [showPicker, setShowPicker] = useState(false);
-  const [pickerMode, setPickerMode] = useState<'date' | 'time'>('date');
+  const [dueHasTime, setDueHasTime] = useState(task?.dueHasTime ?? false);
   const [saving, setSaving] = useState(false);
   async function save() {
     setSaving(true);
-    try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null }, task?.id); router.back(); }
+    try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime }, task?.id); router.back(); }
     catch (error) { Alert.alert('Task not saved', error instanceof Error ? error.message : 'Please try again. Your existing data is unchanged.'); }
     finally { setSaving(false); }
-  }
-  function changeDate(event: DateTimePickerEvent, date?: Date) {
-    if (Platform.OS === 'android') setShowPicker(false);
-    if (!date || (event.type !== 'set' && Platform.OS === 'android')) return;
-    setDueAt(date);
-    if (Platform.OS === 'android' && pickerMode === 'date') { setPickerMode('time'); setShowPicker(true); }
   }
   function deleteCurrent() {
     if (!task) return;
@@ -47,8 +40,7 @@ export function TaskForm({ task }: { task?: Task }) {
       <Text style={styles.label}>PRIORITY</Text><View style={styles.choices}>{priorities.map((value) => <Choice key={value} label={value === 'none' ? 'None' : value.charAt(0).toUpperCase() + value.slice(1)} selected={priority === value} onPress={() => setPriority(value)} />)}</View>
 
       <Text style={styles.label}>STATUS</Text><View style={styles.choices}>{(['active', 'waiting', 'completed'] as const).map((value) => <Choice key={value} label={value.charAt(0).toUpperCase() + value.slice(1)} selected={status === value} onPress={() => setStatus(value)} />)}</View>
-      <Text style={styles.label}>DUE DATE & TIME <Text style={styles.optional}>OPTIONAL</Text></Text><View style={styles.dateRow}><Button label={dueAt ? `Due ${dueAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Choose due date'} onPress={() => { setPickerMode('date'); setShowPicker((value) => !value); }} variant="secondary" style={styles.dateButton} />{dueAt ? <Button label="Clear" onPress={() => { setDueAt(null); setShowPicker(false); }} variant="secondary" /> : null}</View>
-      {showPicker ? <View style={styles.picker}><DateTimePicker value={dueAt ?? new Date()} mode={pickerMode} display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={changeDate} /><Button label="Done" variant="secondary" onPress={() => setShowPicker(false)} /></View> : null}
+      <DueDateTimeFields dueAt={dueAt} dueHasTime={dueHasTime} onChange={(date, hasTime) => { setDueAt(date); setDueHasTime(hasTime); }} />
       <Button label={saving ? 'Saving…' : task ? 'Save changes' : 'Create task'} onPress={() => void save()} disabled={saving} style={styles.save} />
       {task ? <><Button label={task.status === 'completed' ? 'Reopen task' : 'Mark complete'} variant="secondary" onPress={() => void changeStatus(task.id, task.status === 'completed' ? 'active' : 'completed').then(() => router.back())} /><Button label="Delete task" variant="danger" onPress={deleteCurrent} /></> : null}
     </ScrollView></KeyboardAvoidingView></SafeAreaView>;
