@@ -1,0 +1,22 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+import { createTasks } from './001_create_tasks';
+
+const migrations = [{ version: 1, sql: createTasks }];
+
+export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  const result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const currentVersion = result?.user_version ?? 0;
+
+  if (currentVersion > migrations.length) {
+    throw new Error('This database was created by a newer version of LifePilot. Your data has not been changed.');
+  }
+
+  for (const migration of migrations) {
+    if (migration.version <= currentVersion) continue;
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      await transaction.execAsync(migration.sql);
+      await transaction.execAsync(`PRAGMA user_version = ${migration.version}`);
+    });
+  }
+}

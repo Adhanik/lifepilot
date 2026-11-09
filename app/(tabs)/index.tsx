@@ -1,76 +1,47 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, Text, View } from 'react-native';
-import { Badge, Card, Screen, SectionHeader } from '@/components/ui';
+import { router } from 'expo-router';
+import { Button, Card, EmptyState, Screen, SectionHeader } from '@/components/ui';
+import { TaskCard } from '@/features/tasks/components/TaskCard';
+import { useTasks } from '@/features/tasks/TaskContext';
+import { groupTasks } from '@/features/tasks/task-utils';
 import { colors, radii, spacing, typography } from '@/theme';
 
-const focusItems = [
-  { title: 'Review weekly priorities', meta: 'Today · Personal', status: 'Planned', tone: 'green' as const },
-  { title: 'Book annual check-up', meta: 'Due Friday · Health', status: 'Deadline', tone: 'orange' as const },
-];
-
 export default function HomeScreen() {
+  const { tasks, error } = useTasks();
+  const groups = groupTasks(tasks);
+  const active = tasks.filter((task) => task.status !== 'completed');
+  const focus = [...groups.overdue, ...groups.today];
+  const nextUp = groups.unscheduled.slice(0, 3);
+  const upcoming = groups.upcoming.slice(0, 3);
+
   return (
     <Screen eyebrow="YOUR DAY, AT A GLANCE" title="Good morning." description="A little clarity goes a long way. Here’s what deserves your attention.">
       <Card muted style={styles.summaryCard}>
-        <View style={styles.summaryTop}>
-          <View style={styles.pilotMark}>
-            <Ionicons name="navigate" size={22} color={colors.primary} />
-          </View>
-          <Badge label="APP PREVIEW" tone="green" />
-        </View>
+        <View style={styles.pilotMark}><Ionicons name="navigate" size={22} color={colors.primary} /></View>
         <Text style={styles.summaryTitle}>Make space for what matters.</Text>
-        <Text style={styles.summaryText}>Your tasks, routines, and follow-ups will come together here.</Text>
         <View style={styles.summaryStats}>
-          <View><Text style={styles.statNumber}>02</Text><Text style={styles.statLabel}>IN FOCUS</Text></View>
-          <View style={styles.statDivider} />
-          <View><Text style={styles.statNumber}>01</Text><Text style={styles.statLabel}>ROUTINE</Text></View>
-          <View style={styles.statDivider} />
-          <View><Text style={styles.statNumber}>00</Text><Text style={styles.statLabel}>FOLLOW-UPS</Text></View>
+          <View><Text style={styles.statNumber}>{active.length}</Text><Text style={styles.statLabel}>ACTIVE</Text></View>
+          <View style={styles.statDivider} /><View><Text style={styles.statNumber}>{groups.today.length}</Text><Text style={styles.statLabel}>DUE TODAY</Text></View>
+          <View style={styles.statDivider} /><View><Text style={styles.statNumber}>{groups.overdue.length}</Text><Text style={styles.statLabel}>OVERDUE</Text></View>
         </View>
       </Card>
-
-      <View style={styles.section}>
-        <SectionHeader title="Today’s focus" detail="2 items" />
-        <View style={styles.list}>
-          {focusItems.map((item) => (
-            <Card key={item.title}>
-              <View style={styles.itemRow}>
-                <View style={styles.itemCheck} />
-                <View style={styles.itemContent}>
-                  <Text style={typography.subheading}>{item.title}</Text>
-                  <Text style={[typography.bodySmall, styles.itemMeta]}>{item.meta}</Text>
-                  <Badge label={item.status} tone={item.tone} />
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
-              </View>
-            </Card>
-          ))}
-        </View>
+      <View style={styles.section}><SectionHeader title="Today’s focus" detail={`${focus.length} ${focus.length === 1 ? 'item' : 'items'}`} />
+        <View style={styles.list}>{focus.map((task) => <TaskCard key={task.id} task={task} />)}</View>
+        {!focus.length && !error ? <EmptyState title="You’re clear for today" description="Tasks due today will appear here. You can also capture something without a deadline." /> : null}
       </View>
-
-      <View style={styles.section}>
-        <SectionHeader title="Daily rhythm" />
-        <Card style={styles.routineCard}>
-          <View style={styles.routineIcon}>
-            <Ionicons name="sunny-outline" size={24} color={colors.accent} />
-          </View>
-          <View style={styles.routineContent}>
-            <Text style={typography.subheading}>Morning reset</Text>
-            <Text style={typography.bodySmall}>A quiet moment to plan your day.</Text>
-          </View>
-          <Badge label="ROUTINE" />
-        </Card>
+      <View style={styles.section}><SectionHeader title="Next up" />
+        <View style={styles.list}>{[...upcoming, ...nextUp].map((task) => <TaskCard key={task.id} task={task} />)}</View>
+        {!nextUp.length && !upcoming.length ? <Text style={typography.bodySmall}>No upcoming tasks yet.</Text> : null}
       </View>
-
-      <View style={styles.previewNote}>
-        <Ionicons name="information-circle-outline" size={18} color={colors.textSecondary} />
-        <Text style={styles.previewText}>Sample content illustrates the product direction. Task creation and persistence arrive in a future milestone.</Text>
-      </View>
+      {error ? <EmptyState title="Tasks unavailable" description={error} icon="alert-circle-outline" /> : null}
+      <Button label="New task" onPress={() => router.push('/tasks/new')} style={styles.newButton} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  newButton: { marginTop: spacing.xxl },
   summaryCard: { padding: spacing.xl, gap: spacing.md },
   summaryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pilotMark: { width: 44, height: 44, borderRadius: radii.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },

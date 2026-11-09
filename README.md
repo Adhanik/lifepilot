@@ -2,9 +2,11 @@
 
 A calm, cross-platform personal life manager built with Expo, React Native, TypeScript, and Expo Router.
 
-## Milestone 1
+## Milestone 2
 
-This release contains the five-screen application shell and shared visual design system. Task data is sample presentation content only; persistence, AI, accounts, synchronization, and notifications are intentionally not implemented yet.
+LifePilot now stores tasks locally with Expo SQLite. Create, edit, complete, reopen, and softly delete tasks; manage active, waiting, and completed states; and view accurate task data on Home and Tasks. All task operations work offline and survive app restarts.
+
+Life Inbox and Assistant remain placeholders. AI, accounts, synchronization, reminders, recurrence, and notifications are not implemented.
 
 ## Run locally
 
