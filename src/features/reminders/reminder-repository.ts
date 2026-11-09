@@ -10,7 +10,7 @@ export async function saveReminder(db: SQLiteDatabase, taskId: string, input: Re
   if (!input) { if (existing) await db.runAsync('DELETE FROM reminders WHERE id = ?', existing.id); return existing; }
   const timestamp = new Date().toISOString();
   if (existing) { await db.runAsync(`UPDATE reminders SET offset = ?, custom_at = ?, recurrence = ?, weekdays = ?, timezone = ?, next_at = NULL, notification_id = NULL, snoozed_until = NULL, status = 'unscheduled', updated_at = ? WHERE id = ?`, input.offset, input.customAt, input.recurrence, JSON.stringify(input.weekdays), Intl.DateTimeFormat().resolvedOptions().timeZone, timestamp, existing.id); }
-  else { await db.runAsync(`INSERT INTO reminders (id, task_id, offset, custom_at, recurrence, weekdays, timezone) VALUES (?, ?, ?, ?, ?, ?, ?)`, localId(), taskId, input.offset, input.customAt, input.recurrence, JSON.stringify(input.weekdays), Intl.DateTimeFormat().resolvedOptions().timeZone); }
+  else { await db.runAsync(`INSERT INTO reminders (id, task_id, offset, custom_at, recurrence, weekdays, timezone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, localId(), taskId, input.offset, input.customAt, input.recurrence, JSON.stringify(input.weekdays), Intl.DateTimeFormat().resolvedOptions().timeZone, timestamp, timestamp); }
   return getReminder(db, taskId);
 }
 export async function updateSchedule(db: SQLiteDatabase, id: string, nextAt: string | null, notificationId: string | null, snoozedUntil?: string | null) { await db.runAsync(`UPDATE reminders SET next_at = ?, notification_id = ?, status = ?, snoozed_until = COALESCE(?, snoozed_until), updated_at = ? WHERE id = ?`, nextAt, notificationId, nextAt ? 'scheduled' : 'unscheduled', snoozedUntil ?? null, new Date().toISOString(), id); }
