@@ -1,0 +1,23 @@
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Button, Card } from '@/components/ui';
+import { Task } from '@/features/tasks/task-model';
+import { useTasks } from '@/features/tasks/TaskContext';
+import { colors, spacing, typography } from '@/theme';
+
+export function ReminderCard({ task }: { task: Task }) {
+  const { reminders, snooze } = useTasks();
+  const reminder = reminders[task.id];
+  if (!reminder) return null;
+  const next = reminder.nextAt ? new Date(reminder.nextAt).toLocaleString() : 'Not scheduled';
+  return <Card style={styles.card}>
+    <Text style={typography.subheading}>Next reminder</Text><Text style={styles.next}>{next}</Text>
+    <Text style={typography.caption}>{reminder.recurrence === 'once' ? 'One time' : reminder.recurrence === 'weekdays' ? 'Selected weekdays' : `Every ${reminder.recurrence.replace('ly', '')}`}</Text>
+    {reminder.status !== 'scheduled' ? <Text style={styles.warning}>Check notification permission in Settings. You can edit this task to schedule again.</Text> : null}
+    <View style={styles.actions}>
+      <Button label="Snooze 15 min" variant="secondary" style={styles.action} onPress={() => void snooze(task.id, '15m').catch(() => Alert.alert('Could not snooze', 'Please try again.'))} />
+      <Button label="Snooze 1 hour" variant="secondary" style={styles.action} onPress={() => void snooze(task.id, '1h')} />
+      <Button label="Tomorrow" variant="secondary" style={styles.action} onPress={() => void snooze(task.id, 'tomorrow')} />
+    </View>
+  </Card>;
+}
+const styles = StyleSheet.create({ card: { gap: spacing.sm }, next: { ...typography.body, color: colors.primary }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm }, action: { flexGrow: 1 }, warning: { ...typography.caption, color: colors.accent } });

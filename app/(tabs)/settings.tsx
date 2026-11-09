@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text, View } from 'react-native';
-import { Badge, Card, Screen } from '@/components/ui';
+import { StyleSheet, Text, View, Linking } from 'react-native';
+import { useEffect, useState } from 'react';
+import { getNotificationPermission } from '@/features/reminders/notification-service';
+import { Badge, Button, Card, Screen } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 
 const sections = [
@@ -21,6 +23,8 @@ const sections = [
 ] as const;
 
 export default function SettingsScreen() {
+  const [permission, setPermission] = useState('Checking…');
+  useEffect(() => { void getNotificationPermission().then((result) => setPermission(result.granted ? 'Enabled' : 'Not enabled')); }, []);
   return (
     <Screen eyebrow="MAKE IT YOURS" title="Settings" description="LifePilot should fit your life, not the other way around.">
       <Card muted style={styles.profileCard}>
@@ -32,6 +36,13 @@ export default function SettingsScreen() {
           <Text style={typography.bodySmall}>No account connected</Text>
         </View>
         <Badge label="OFFLINE" />
+      </Card>
+
+      <Card muted style={styles.notificationCard}>
+        <Text style={typography.subheading}>Notifications</Text>
+        <Text style={typography.bodySmall}>Local reminders stay on this device. No remote push service is used.</Text>
+        <Text style={[typography.subheading, { color: colors.primary }]}>{permission}</Text>
+        {permission !== 'Enabled' ? <Button label="Open iPhone Settings" variant="secondary" onPress={() => void Linking.openSettings()} /> : null}
       </Card>
 
       {sections.map((section) => (
@@ -62,13 +73,14 @@ export default function SettingsScreen() {
           <Ionicons name="navigate" size={22} color={colors.white} />
         </View>
         <Text style={typography.subheading}>LifePilot</Text>
-        <Text style={typography.caption}>Version 1.0.0 · Milestone 1</Text>
+        <Text style={typography.caption}>Version 1.0.0 · Milestone 3</Text>
       </Card>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  notificationCard: { gap: spacing.sm, marginBottom: spacing.lg },
   profileCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   avatar: { width: 48, height: 48, borderRadius: radii.pill, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   profileText: { flex: 1, gap: spacing.xs },

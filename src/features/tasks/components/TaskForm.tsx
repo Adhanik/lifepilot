@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { DueDateTimeFields } from './DueDateTimeFields';
+import { ReminderFields } from '@/features/reminders/components/ReminderFields';
+import { ReminderCard } from '@/features/reminders/components/ReminderCard';
+import { ReminderInput } from '@/features/reminders/reminder-model';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categories, priorities, Task, TaskInput } from '../task-model';
@@ -9,7 +12,7 @@ import { Button } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 
 export function TaskForm({ task }: { task?: Task }) {
-  const { saveTask, removeTask, changeStatus } = useTasks();
+  const { saveTask, removeTask, changeStatus, reminders } = useTasks();
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [category, setCategory] = useState<TaskInput['category']>(task?.category ?? null);
@@ -18,9 +21,10 @@ export function TaskForm({ task }: { task?: Task }) {
   const [dueAt, setDueAt] = useState(task?.dueAt ? new Date(task.dueAt) : null);
   const [dueHasTime, setDueHasTime] = useState(task?.dueHasTime ?? false);
   const [saving, setSaving] = useState(false);
+  const [reminder, setReminder] = useState<ReminderInput | null | undefined>(undefined);
   async function save() {
     setSaving(true);
-    try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime }, task?.id); router.back(); }
+    try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime }, task?.id, reminder); router.back(); }
     catch (error) { Alert.alert('Task not saved', error instanceof Error ? error.message : 'Please try again. Your existing data is unchanged.'); }
     finally { setSaving(false); }
   }
@@ -41,6 +45,8 @@ export function TaskForm({ task }: { task?: Task }) {
 
       <Text style={styles.label}>STATUS</Text><View style={styles.choices}>{(['active', 'waiting', 'completed'] as const).map((value) => <Choice key={value} label={value.charAt(0).toUpperCase() + value.slice(1)} selected={status === value} onPress={() => setStatus(value)} />)}</View>
       <DueDateTimeFields dueAt={dueAt} dueHasTime={dueHasTime} onChange={(date, hasTime) => { setDueAt(date); setDueHasTime(hasTime); }} />
+      {task ? <ReminderCard task={task} /> : null}
+      <ReminderFields reminder={reminders[task?.id ?? '']} hasDueTime={!!dueAt && dueHasTime} onChange={setReminder} />
       <Button label={saving ? 'Saving…' : task ? 'Save changes' : 'Create task'} onPress={() => void save()} disabled={saving} style={styles.save} />
       {task ? <><Button label={task.status === 'completed' ? 'Reopen task' : 'Mark complete'} variant="secondary" onPress={() => void changeStatus(task.id, task.status === 'completed' ? 'active' : 'completed').then(() => router.back())} /><Button label="Delete task" variant="danger" onPress={deleteCurrent} /></> : null}
     </ScrollView></KeyboardAvoidingView></SafeAreaView>;

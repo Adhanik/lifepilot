@@ -3,13 +3,19 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { createTask, deleteTask, listTasks, setTaskStatus, updateTask } from './task-repository';
 import { Task, TaskInput, TaskStatus } from './task-model';
 import { prepareTaskInput } from './task-utils';
+import { getReminder, listReminders, saveReminder, history } from '@/features/reminders/reminder-repository';
+import { cancelReminder, reconcileReminders, scheduleReminder, snoozeReminder } from '@/features/reminders/notification-service';
+import type { Reminder, ReminderInput } from '@/features/reminders/reminder-model';
+import * as Notifications from 'expo-notifications';
 
 type TaskContextValue = {
   tasks: Task[];
   error: string | null;
-  saveTask: (input: TaskInput, id?: string) => Promise<void>;
+  reminders: Record<string, Reminder>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<void>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
+  snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
 };
 
 const TaskContext = createContext<TaskContextValue | null>(null);
@@ -27,10 +33,13 @@ function createTaskId(): string {
 export function TaskProvider({ children }: PropsWithChildren) {
   const db = useSQLiteContext();
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [reminders, setReminders] = useState<Record<string, Reminder>>({});
   const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     try {
-      setTasks(await listTasks(db));
+      const nextTasks = await listTasks(db);
+      setTasks(nextTasks);
+      setReminders(Object.fromEntries((await listReminders(db)).map((item) => [item.taskId, item])));
       setError(null);
     } catch {
       setError('Your tasks could not be loaded. Please reopen LifePilot to try again. Your saved data has not been changed.');
@@ -38,27 +47,84 @@ export function TaskProvider({ children }: PropsWithChildren) {
     }
   }, [db]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void listTasks(db).then(async (loaded) => {
+      await reconcileReminders(db, loaded);
+      await refresh();
+    }).catch(() => undefined);
+  }, [db, refresh]);
 
-  const saveTask = useCallback(async (input: TaskInput, id?: string) => {
+  useEffect(() => {
+    const response = Notifications.addNotificationResponseReceivedListener((event) => {
+      const taskId = event.notification.request.content.data?.taskId;
+      if (typeof taskId !== 'string') return;
+      const action = event.actionIdentifier;
+      void getReminder(db, taskId).then(async (reminder) => {
+        if (!reminder) return;
+        const task = (await listTasks(db)).find((item) => item.id === taskId);
+        if (task) await scheduleReminder(db, reminder, task, new Date(), true);
+      });
+      if (action === 'complete') void changeStatus(taskId, 'completed');
+      else if (action === 'snooze15') void snooze(taskId, '15m');
+      else if (action === 'snooze1h') void snooze(taskId, '1h');
+      else if (action === 'snoozeTomorrow') void snooze(taskId, 'tomorrow');
+    });
+    const received = Notifications.addNotificationReceivedListener((event) => {
+      const taskId = event.request.content.data?.taskId;
+      if (typeof taskId !== 'string') return;
+      void getReminder(db, taskId).then(async (reminder) => {
+        if (!reminder) return;
+        const task = (await listTasks(db)).find((item) => item.id === taskId);
+        if (task) await scheduleReminder(db, reminder, task);
+        await refresh();
+      });
+    });
+    return () => { response.remove(); received.remove(); };
+  }, [db]);
+
+  const saveTask = useCallback(async (input: TaskInput, id?: string, reminderInput?: ReminderInput | null) => {
     const cleanInput = prepareTaskInput(input);
     const timestamp = new Date().toISOString();
+    const taskId = id ?? createTaskId();
+    const oldReminder = await getReminder(db, taskId);
     if (id) await updateTask(db, id, cleanInput, timestamp);
-    else await createTask(db, createTaskId(), cleanInput, timestamp);
+    else await createTask(db, taskId, cleanInput, timestamp);
+    if (reminderInput !== undefined) {
+      if (oldReminder) await cancelReminder(db, oldReminder);
+      const reminder = await saveReminder(db, taskId, reminderInput);
+      if (reminder && reminderInput) await scheduleReminder(db, reminder, { ...cleanInput, id: taskId } as Task);
+    }
     await refresh();
   }, [db, refresh]);
 
   const changeStatus = useCallback(async (id: string, status: TaskStatus) => {
+    const reminder = await getReminder(db, id);
     await setTaskStatus(db, id, status, new Date().toISOString());
+    if (reminder) {
+      if (status === 'completed' && reminder.recurrence === 'once') await cancelReminder(db, reminder);
+      else {
+        const task = (await listTasks(db)).find((item) => item.id === id);
+        if (task) await scheduleReminder(db, reminder, task);
+      }
+      await history(db, reminder.id, status === 'completed' ? 'completed' : 'reopened');
+    }
     await refresh();
   }, [db, refresh]);
 
   const removeTask = useCallback(async (id: string) => {
+    await cancelReminder(db, await getReminder(db, id));
     await deleteTask(db, id, new Date().toISOString());
     await refresh();
   }, [db, refresh]);
 
-  const value = useMemo(() => ({ tasks, error, saveTask, changeStatus, removeTask }), [tasks, error, saveTask, changeStatus, removeTask]);
+  const snooze = useCallback(async (taskId: string, option: '15m' | '1h' | 'tomorrow') => {
+    const reminder = await getReminder(db, taskId);
+    const task = tasks.find((item) => item.id === taskId);
+    if (reminder && task) await snoozeReminder(db, task, reminder, option);
+    await refresh();
+  }, [db, tasks, refresh]);
+
+  const value = useMemo(() => ({ tasks, reminders, error, saveTask, changeStatus, removeTask, snooze }), [tasks, reminders, error, saveTask, changeStatus, removeTask, snooze]);
   return <TaskContext.Provider value={value}>{children}</TaskContext.Provider>;
 }
 

@@ -6,7 +6,20 @@ A calm, cross-platform personal life manager built with Expo, React Native, Type
 
 LifePilot now stores tasks locally with Expo SQLite. Create, edit, complete, reopen, and softly delete tasks; manage active, waiting, and completed states; and view accurate task data on Home and Tasks. All task operations work offline and survive app restarts.
 
-Life Inbox and Assistant remain placeholders. AI, accounts, synchronization, reminders, recurrence, and notifications are not implemented.
+## Milestone 3
+
+Local reminders are independent of task due dates. Configure one-time, relative, custom, daily, weekly, monthly, or selected-weekday reminders. Snooze for 15 minutes, one hour, or tomorrow. Recurring reminders use one bounded native schedule at a time and are reconciled on app launch.
+
+Notification permission is requested only when enabling a reminder. If denied, the task remains saved and the reminder stays unscheduled. Settings shows notification status and links to iPhone Settings.
+
+### Platform limitations
+
+- iOS schedules are best-effort, not exact alarms; Focus, power state, and system policy can affect delivery.
+- One-time notifications cannot reschedule themselves while the app is terminated. The next recurring occurrence is scheduled after notification interaction or at the next app launch/reconciliation.
+- No server push or background infrastructure is used. A production development build is recommended for native notification-action testing; local notifications are available in Expo Go SDK 58.
+- The database remains authoritative; notification IDs are an implementation detail.
+
+Life Inbox and Assistant remain placeholders. AI, accounts, synchronization, and remote push are not implemented.
 
 ## Run locally
 
