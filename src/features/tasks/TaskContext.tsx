@@ -14,6 +14,16 @@ type TaskContextValue = {
 
 const TaskContext = createContext<TaskContextValue | null>(null);
 
+// Hermes in Expo Go does not provide crypto.randomUUID(). IDs are local, not secrets.
+function createTaskId(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = character === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
+
 export function TaskProvider({ children }: PropsWithChildren) {
   const db = useSQLiteContext();
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -34,7 +44,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
     const cleanInput = prepareTaskInput(input);
     const timestamp = new Date().toISOString();
     if (id) await updateTask(db, id, cleanInput, timestamp);
-    else await createTask(db, globalThis.crypto.randomUUID(), cleanInput, timestamp);
+    else await createTask(db, createTaskId(), cleanInput, timestamp);
     await refresh();
   }, [db, refresh]);
 
