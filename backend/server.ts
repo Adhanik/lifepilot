@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { assistantResponseSchema } from '../src/features/assistant/assistant-schema';
-import { modelMessages, responseSchema } from './prompt';
+import { modelMessages, parseProviderContent } from './prompt';
 
 const port = Number(process.env.AI_GATEWAY_PORT ?? 8787);
 const requests = new Map<string, number[]>();
@@ -22,24 +22,36 @@ createServer(async (req, res) => {
   req.on('end', async () => {
     try {
       const body = JSON.parse(raw);
-      if (typeof body.message !== 'string' || !body.message.trim() || body.message.length > requestSchemaLimits.message || !Array.isArray(body.tasks) || body.tasks.length > requestSchemaLimits.tasks) throw new Error('Invalid request');
+      if (typeof body.message !== 'string' || !body.message.trim() || body.message.length > requestSchemaLimits.message || typeof body.now !== 'string' || Number.isNaN(Date.parse(body.now)) || typeof body.timezone !== 'string' || !body.timezone || !Array.isArray(body.tasks) || body.tasks.length > requestSchemaLimits.tasks || !Array.isArray(body.history)) throw new Error('Invalid request');
       const endpoint = process.env.AI_PROVIDER_URL;
       const apiKey = process.env.AI_PROVIDER_API_KEY;
       if (!endpoint || !apiKey || !process.env.AI_MODEL) { res.writeHead(503).end(JSON.stringify({ error: 'The assistant is not configured on the local gateway.' })); return; }
       const response = await fetch(endpoint, {
         method: 'POST', signal: AbortSignal.timeout(30000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: process.env.AI_MODEL, messages: modelMessages(body), response_format: { type: 'json_schema', name: 'lifepilot_response', strict: true, schema: responseSchema }, temperature: 0 }),
+        body: JSON.stringify({ model: process.env.AI_MODEL, messages: modelMessages(body), temperature: 0 }),
       });
-      if (!response.ok) { res.writeHead(502).end(JSON.stringify({ error: 'The provider rejected the request. Check the endpoint, model, and authentication.' })); return; }
+      if (!response.ok) {
+        const providerBody = await response.text();
+        let providerMessage = '';
+        try { const parsedBody = JSON.parse(providerBody); providerMessage = parsedBody.error?.message ?? parsedBody.message ?? ''; } catch { /* Never log raw upstream responses. */ }
+        console.warn(`AI provider request failed with upstream HTTP ${response.status}${providerMessage ? `: ${providerMessage.slice(0, 300)}` : ''}`);
+        if (response.status === 401 || response.status === 403) { res.writeHead(401).end(JSON.stringify({ error: 'Provider authentication failed. Check the LifePilot API key in backend/.env and restart the gateway.' })); return; }
+        if (response.status === 402) { res.writeHead(402).end(JSON.stringify({ error: 'The provider account has insufficient credits.' })); return; }
+        if (response.status === 429) { res.writeHead(429).end(JSON.stringify({ error: 'The provider rate limit was reached. Please wait before retrying.' })); return; }
+        if (response.status === 400 || response.status === 404 || response.status === 422) { res.writeHead(400).end(JSON.stringify({ error: `The provider rejected the model or request format${providerMessage ? `: ${providerMessage.slice(0, 300)}` : '.'}` })); return; }
+        res.writeHead(502).end(JSON.stringify({ error: `The provider returned HTTP ${response.status}. Try again later.` })); return;
+      }
       const data = await response.json();
       const content = data.choices?.[0]?.message?.content;
-      const parsed = assistantResponseSchema.safeParse(JSON.parse(content));
+      const parsed = assistantResponseSchema.safeParse(parseProviderContent(content));
       if (!parsed.success) { res.writeHead(502).end(JSON.stringify({ error: 'The assistant returned an invalid response. No task changes were made.' })); return; }
       res.end(JSON.stringify(parsed.data));
+
     } catch (error) {
       if (res.headersSent) return;
-      if (error instanceof SyntaxError) { res.writeHead(400).end(JSON.stringify({ error: 'Invalid request' })); return; }
+      console.warn('Gateway request failed:', error instanceof Error ? `${error.name}: ${error.message.slice(0, 300)}` : 'Unknown error');
+      if (error instanceof SyntaxError || (error instanceof Error && error.message === 'Invalid request')) { res.writeHead(400).end(JSON.stringify({ error: 'Invalid request' })); return; }
       if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) { res.writeHead(504).end(JSON.stringify({ error: 'The provider timed out.' })); return; }
       res.writeHead(502).end(JSON.stringify({ error: 'The provider could not be reached.' }));
     }

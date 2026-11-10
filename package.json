@@ -33,7 +33,7 @@
     "test": "tsx --test src/**/*.test.ts backend/*.test.ts",
     "ai:health": "curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8787/health",
     "ai:test-provider": "sh scripts/test-ai-provider.sh",
-    "ai:gateway": "node --env-file=backend/.env --import tsx backend/server.ts",
+    "ai:gateway": "NODE_EXTRA_CA_CERTS=.local/system-root-certificates.pem node --env-file=backend/.env --import tsx backend/server.ts",
     "certificates:setup": "sh scripts/setup-certificates.sh",
     "android": "expo start --android",
     "ios": "expo start --ios",
