@@ -58,14 +58,25 @@ export async function cancelReminder(db: SQLiteDatabase, reminder: Reminder | nu
   await updateSchedule(db, reminder.id, null, null, null);
 }
 
+const reminderQueues = new Map<string, Promise<unknown>>();
+function serialize<T>(id: string, operation: () => Promise<T>): Promise<T> {
+  const previous = reminderQueues.get(id) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  reminderQueues.set(id, next);
+  return next.finally(() => { if (reminderQueues.get(id) === next) reminderQueues.delete(id); });
+}
+
 export async function snoozeReminder(db: SQLiteDatabase, task: Task, reminder: Reminder, option: '15m' | '1h' | 'tomorrow', now = new Date()) {
-  const date = snoozeTarget(option, now);
-  if (reminder.snoozedUntil === date.toISOString() && reminder.nextAt === date.toISOString()) return;
-  await cancelReminder(db, reminder);
-  const updated = { ...reminder, snoozedUntil: date.toISOString(), nextAt: null };
-  await updateSchedule(db, reminder.id, null, null, date.toISOString());
-  await scheduleReminder(db, updated, task, now);
-  await history(db, reminder.id, 'snoozed', date.toISOString());
+  return serialize(reminder.id, async () => {
+    const fresh = (await listReminders(db)).find((item) => item.id === reminder.id) ?? reminder;
+    const date = snoozeTarget(option, now);
+    if (fresh.snoozedUntil === date.toISOString() && fresh.nextAt === date.toISOString() && fresh.notificationId) return;
+    await cancelReminder(db, fresh);
+    const updated = { ...fresh, snoozedUntil: date.toISOString(), nextAt: null };
+    await updateSchedule(db, fresh.id, null, null, date.toISOString());
+    await scheduleReminder(db, updated, task, now);
+    await history(db, fresh.id, 'snoozed', date.toISOString());
+  });
 }
 
 export async function notificationDiagnostics() {

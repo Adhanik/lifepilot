@@ -8,7 +8,7 @@ const requestSchemaLimits = { message: 4000, tasks: 50 };
 
 createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json');
-  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ ok: true })); return; }
+  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ ok: true, providerConfigured: Boolean(process.env.AI_PROVIDER_URL && process.env.AI_PROVIDER_API_KEY && process.env.AI_MODEL) })); return; }
   if (req.method !== 'POST' || req.url !== '/v1/assistant') { res.writeHead(404).end(JSON.stringify({ error: 'Not found' })); return; }
   const key = req.socket.remoteAddress ?? 'unknown';
   const recent = (requests.get(key) ?? []).filter((time) => time > Date.now() - 60000);
@@ -31,7 +31,7 @@ createServer(async (req, res) => {
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: process.env.AI_MODEL, messages: modelMessages(body), response_format: { type: 'json_schema', name: 'lifepilot_response', strict: true, schema: responseSchema }, temperature: 0 }),
       });
-      if (!response.ok) throw new Error('Provider request failed');
+      if (!response.ok) { res.writeHead(502).end(JSON.stringify({ error: 'The provider rejected the request. Check the endpoint, model, and authentication.' })); return; }
       const data = await response.json();
       const content = data.choices?.[0]?.message?.content;
       const parsed = assistantResponseSchema.safeParse(JSON.parse(content));
@@ -39,7 +39,9 @@ createServer(async (req, res) => {
       res.end(JSON.stringify(parsed.data));
     } catch (error) {
       if (res.headersSent) return;
-      res.writeHead(400).end(JSON.stringify({ error: error instanceof SyntaxError ? 'Invalid request' : 'The assistant is temporarily unavailable. Try again later.' }));
+      if (error instanceof SyntaxError) { res.writeHead(400).end(JSON.stringify({ error: 'Invalid request' })); return; }
+      if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) { res.writeHead(504).end(JSON.stringify({ error: 'The provider timed out.' })); return; }
+      res.writeHead(502).end(JSON.stringify({ error: 'The provider could not be reached.' }));
     }
   });
 }).listen(port, '0.0.0.0', () => console.log(`LifePilot AI gateway listening on http://0.0.0.0:${port} (provider credentials are not logged)`));

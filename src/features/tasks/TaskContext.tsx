@@ -8,6 +8,7 @@ import { getReminder, listReminders, saveReminder, history } from '@/features/re
 import { cancelReminder, reconcileReminders, scheduleReminder, snoozeReminder } from '@/features/reminders/notification-service';
 import type { Reminder, ReminderInput } from '@/features/reminders/reminder-model';
 import * as Notifications from 'expo-notifications';
+import { router } from 'expo-router';
 
 type TaskContextValue = {
   tasks: Task[];
@@ -63,22 +64,30 @@ export function TaskProvider({ children }: PropsWithChildren) {
   }, [db, tasks, refresh]);
 
   useEffect(() => {
-    const response = Notifications.addNotificationResponseReceivedListener((event) => {
-      const taskId = event.notification.request.content.data?.taskId;
-      if (typeof taskId !== 'string') return;
+    const handled = new Set<string>();
+    const handle = (event: Notifications.NotificationResponse | null) => {
+      const taskId = event?.notification.request.content.data?.taskId;
+      if (!event || typeof taskId !== 'string') return;
       const action = event.actionIdentifier;
+      const requestId = event.notification.request.identifier;
+      if (handled.has(requestId)) return;
+      handled.add(requestId);
       void (async () => {
         const reminder = await getReminder(db, taskId);
         const task = (await listTasks(db)).find((item) => item.id === taskId);
-        if (!reminder || !task) return;
         if (action === 'complete') await changeStatus(taskId, 'completed');
         else if (action === 'snooze15') await snooze(taskId, '15m');
         else if (action === 'snooze1h') await snooze(taskId, '1h');
         else if (action === 'snoozeTomorrow') await snooze(taskId, 'tomorrow');
-        else await scheduleReminder(db, reminder, task, new Date(), true);
+        else {
+          if (reminder && task) await scheduleReminder(db, reminder, task, new Date(), true);
+          router.push(`/tasks/${taskId}`);
+        }
         await refresh();
       })().catch(() => setError('A notification action could not be completed. Reopen the task to review its reminder.'));
-    });
+    };
+    void Notifications.getLastNotificationResponseAsync().then(handle);
+    const response = Notifications.addNotificationResponseReceivedListener(handle);
     const received = Notifications.addNotificationReceivedListener((event) => {
       const taskId = event.request.content.data?.taskId;
       if (typeof taskId !== 'string') return;
@@ -129,7 +138,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
 
   const snooze = useCallback(async (taskId: string, option: '15m' | '1h' | 'tomorrow') => {
     const reminder = await getReminder(db, taskId);
-    const task = tasks.find((item) => item.id === taskId);
+    const task = (await listTasks(db)).find((item) => item.id === taskId);
     if (reminder && task) await snoozeReminder(db, task, reminder, option);
     await refresh();
   }, [db, tasks, refresh]);

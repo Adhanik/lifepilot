@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -19,18 +19,23 @@ export default function AssistantScreen() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => { const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true)); const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false)); return () => { show.remove(); hide.remove(); request.current?.abort(); }; }, []);
   useEffect(() => { void getConversation(db).then((c) => { setConversationId(c.id); setMessages(c.messages); }); }, [db]);
   async function send(text = input) {
     if (!text.trim() || loading || !conversationId) return;
     setLoading(true); setError(''); setInput('');
+    const controller = new AbortController(); request.current = controller;
     await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
     try {
-      const response = await requestAssistant(text.trim(), tasks, reminders, messages);
+      const response = await requestAssistant(text.trim(), tasks, reminders, messages, controller.signal);
       const action = response.type === 'proposal' ? response.action : undefined;
       await addMessage(db, conversationId, { role: 'assistant', content: response.message, status: action ? 'pending' : 'complete', action });
       setMessages((await getConversation(db, conversationId)).messages);
     } catch (err) { setError(err instanceof Error ? err.message : 'The assistant is unavailable. Please retry.'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); request.current = null; }
   }
   async function confirm(message: Message) {
     const action = message.action;
@@ -51,7 +56,7 @@ export default function AssistantScreen() {
 
   return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
     <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>
-    <ScrollView contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
       {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
       {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
         <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text>
@@ -61,11 +66,13 @@ export default function AssistantScreen() {
       {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={typography.bodySmall}>Thinking carefully…</Text></View> : null}
       {error ? <Card style={styles.error}><Text style={styles.errorText}>{error}</Text><Button label="Retry" variant="secondary" onPress={() => void send(messages.filter((item) => item.role === 'user').at(-1)?.content ?? '')} /></Card> : null}
     </ScrollView>
+    <View style={styles.composerTools}>{keyboardVisible ? <Pressable accessibilityRole="button" accessibilityLabel="Dismiss keyboard" onPress={() => Keyboard.dismiss()} style={styles.dismiss}><Ionicons name="chevron-down" size={18} color={colors.primary} /><Text style={styles.dismissText}>Dismiss keyboard</Text></Pressable> : null}{loading ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel AI request" onPress={() => request.current?.abort()}><Text style={styles.dismissText}>Cancel request</Text></Pressable> : null}</View>
     <View style={styles.inputRow}><TextInput value={input} onChangeText={setInput} placeholder="Ask about your tasks…" placeholderTextColor={colors.textTertiary} multiline style={styles.input} maxLength={4000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || loading} onPress={() => void send()} style={[styles.send, (!input.trim() || loading) && styles.disabled]}><Ionicons name="arrow-up" size={22} color={colors.white} /></Pressable></View>
     <Text style={styles.privacy}>AI requires your local gateway and connectivity. Relevant tasks are shared with its configured provider; provider keys are never stored in the app.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 }
 const styles = StyleSheet.create({
+  composerTools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg }, dismiss: { flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }, dismissText: { ...typography.bodySmall, color: colors.primary, fontWeight: '600' },
   safeArea: { flex: 1, backgroundColor: colors.background }, header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.xl, paddingBottom: spacing.md },
   messages: { padding: spacing.xl, gap: spacing.md, flexGrow: 1 }, intro: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
   prompt: { padding: spacing.md, backgroundColor: colors.surface, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border }, promptText: { ...typography.bodySmall, color: colors.primary },
