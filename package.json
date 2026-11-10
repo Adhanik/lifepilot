@@ -18,7 +18,8 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-screens": "~4.30.1"
+    "react-native-screens": "~4.30.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
@@ -29,7 +30,8 @@
   "scripts": {
     "start": "sh scripts/start-expo.sh",
     "start:standard": "expo start",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --test src/**/*.test.ts backend/*.test.ts",
+    "ai:gateway": "node --env-file=backend/.env --import tsx backend/server.ts",
     "certificates:setup": "sh scripts/setup-certificates.sh",
     "android": "expo start --android",
     "ios": "expo start --ios",
