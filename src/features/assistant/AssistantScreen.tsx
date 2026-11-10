@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSQLiteContext } from 'expo-sqlite';
+import { router } from 'expo-router';
+import { useTasks } from '@/features/tasks/TaskContext';
+import { requestAssistant } from './assistant-client';
+import { AssistantAction } from './assistant-schema';
+import { addMessage, clearConversations, getConversation, Message, setMessageStatus } from './conversation-repository';
+import { Button, Card } from '@/components/ui';
+import { colors, radii, spacing, typography } from '@/theme';
+const prompts = ['Remind me to pay my electricity bill tomorrow at 3 PM.', 'What tasks do I have today?', 'Show my overdue tasks.', 'What should I focus on today?'];
+export default function AssistantScreen() {
+  const db = useSQLiteContext();
+  const { tasks, reminders, saveTask, changeStatus, removeTask, snooze } = useTasks();
+  const [conversationId, setConversationId] = useState('');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { void getConversation(db).then((c) => { setConversationId(c.id); setMessages(c.messages); }); }, [db]);
+  async function send(text = input) {
+    if (!text.trim() || loading || !conversationId) return;
+    setLoading(true); setError(''); setInput('');
+    await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
+    try {
+      const response = await requestAssistant(text.trim(), tasks, reminders, messages);
+      const action = response.type === 'proposal' ? response.action : undefined;
+      await addMessage(db, conversationId, { role: 'assistant', content: response.message, status: action ? 'pending' : 'complete', action });
+      setMessages((await getConversation(db, conversationId)).messages);
+    } catch (err) { setError(err instanceof Error ? err.message : 'The assistant is unavailable. Please retry.'); }
+    finally { setLoading(false); }
+  }
+  async function confirm(message: Message) {
+    const action = message.action;
+    if (!action || message.status !== 'pending') return;
+    if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
+    try {
+      if (action.type === 'create_task') await saveTask(action.task, undefined, action.reminder);
+      if (action.type === 'update_task') await saveTask(action.task, action.taskId, action.reminder);
+      if (action.type === 'set_status') await changeStatus(action.taskId, action.status);
+      if (action.type === 'delete_task') await removeTask(action.taskId);
+      if (action.type === 'snooze') await snooze(action.taskId, action.option);
+      if (action.type === 'cancel_reminder') { const task = tasks.find((item) => item.id === action.taskId); if (task) await saveTask(task, task.id, null); }
+      await setMessageStatus(db, message.id, 'executed');
+      setMessages((await getConversation(db, conversationId)).messages);
+    } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
+  }
+  function edit(action: AssistantAction) { router.push(action.type === 'create_task' ? '/tasks/new' : `/tasks/${action.taskId}`); }
+
+  return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
+    <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>
+    <ScrollView contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled">
+      {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
+      {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
+        <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text>
+        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message.action!)} /><Button label="Cancel" variant="secondary" onPress={() => void setMessageStatus(db, message.id, 'cancelled').then(() => getConversation(db, conversationId)).then((next) => setMessages(next.messages))} /></View> : null}
+        {message.status === 'executed' ? <Text style={styles.status}>✓ Completed after confirmation</Text> : null}{message.status === 'cancelled' ? <Text style={styles.status}>Cancelled — no changes made</Text> : null}
+      </View>)}
+      {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={typography.bodySmall}>Thinking carefully…</Text></View> : null}
+      {error ? <Card style={styles.error}><Text style={styles.errorText}>{error}</Text><Button label="Retry" variant="secondary" onPress={() => void send(messages.filter((item) => item.role === 'user').at(-1)?.content ?? '')} /></Card> : null}
+    </ScrollView>
+    <View style={styles.inputRow}><TextInput value={input} onChangeText={setInput} placeholder="Ask about your tasks…" placeholderTextColor={colors.textTertiary} multiline style={styles.input} maxLength={4000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || loading} onPress={() => void send()} style={[styles.send, (!input.trim() || loading) && styles.disabled]}><Ionicons name="arrow-up" size={22} color={colors.white} /></Pressable></View>
+    <Text style={styles.privacy}>AI requires your local gateway and connectivity. Relevant tasks are shared with its configured provider; provider keys are never stored in the app.</Text>
+  </KeyboardAvoidingView></SafeAreaView>;
+}
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background }, header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.xl, paddingBottom: spacing.md },
+  messages: { padding: spacing.xl, gap: spacing.md, flexGrow: 1 }, intro: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
+  prompt: { padding: spacing.md, backgroundColor: colors.surface, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border }, promptText: { ...typography.bodySmall, color: colors.primary },
+  bubble: { borderRadius: radii.md, padding: spacing.md, maxWidth: '90%', gap: spacing.sm }, user: { alignSelf: 'flex-end', backgroundColor: colors.primary }, assistant: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  messageText: { ...typography.body, fontSize: 15 }, userText: { color: colors.white }, actions: { gap: spacing.sm, minWidth: 210 }, status: { ...typography.caption, color: colors.primary },
+  loading: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }, error: { gap: spacing.sm }, errorText: { ...typography.bodySmall, color: colors.accent },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.sm }, input: { flex: 1, maxHeight: 110, ...typography.body, backgroundColor: colors.surface, borderRadius: radii.md, padding: spacing.md, borderWidth: 1, borderColor: colors.border },
+  send: { width: 46, height: 46, borderRadius: radii.pill, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.4 }, privacy: { ...typography.caption, textAlign: 'center', padding: spacing.sm, paddingBottom: spacing.md },
+});

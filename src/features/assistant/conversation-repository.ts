@@ -1,0 +1,18 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+import type { AssistantAction } from './assistant-schema';
+export type Message = { id: number; role: 'user' | 'assistant'; content: string; action?: AssistantAction; status: 'complete' | 'pending' | 'cancelled' | 'executed'; createdAt: string };
+type Row = { id: number; role: 'user' | 'assistant'; content: string; proposal_json: string | null; status: Message['status']; created_at: string };
+function map(row: Row): Message { return { id: row.id, role: row.role, content: row.content, status: row.status, createdAt: row.created_at, action: row.proposal_json ? JSON.parse(row.proposal_json) : undefined }; }
+export async function getConversation(db: SQLiteDatabase, conversationId?: string): Promise<{ id: string; messages: Message[] }> {
+  let row = await db.getFirstAsync<{ id: string }>(conversationId ? 'SELECT id FROM conversations WHERE id = ?' : 'SELECT id FROM conversations ORDER BY updated_at DESC LIMIT 1', ...(conversationId ? [conversationId] : []));
+  if (!row) { const id = `c-${Date.now()}`; const now = new Date().toISOString(); await db.runAsync('INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)', id, now, now); row = { id }; }
+  return { id: row.id, messages: (await db.getAllAsync<Row>('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id', row.id)).map(map) };
+}
+export async function addMessage(db: SQLiteDatabase, conversationId: string, message: Omit<Message, 'id' | 'createdAt'>): Promise<number> {
+  const now = new Date().toISOString();
+  const result = await db.runAsync('INSERT INTO messages (conversation_id, role, content, proposal_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', conversationId, message.role, message.content, message.action ? JSON.stringify(message.action) : null, message.status, now);
+  await db.runAsync('UPDATE conversations SET updated_at = ? WHERE id = ?', now, conversationId);
+  return result.lastInsertRowId;
+}
+export async function setMessageStatus(db: SQLiteDatabase, id: number, status: Message['status']) { await db.runAsync('UPDATE messages SET status = ? WHERE id = ?', status, id); }
+export async function clearConversations(db: SQLiteDatabase) { await db.runAsync('DELETE FROM conversations'); }
