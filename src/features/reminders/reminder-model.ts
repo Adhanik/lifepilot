@@ -46,3 +46,11 @@ export function nextOccurrence(input: ReminderInput, dueAt: string | null, dueHa
   }
   return null;
 }
+
+export function snoozeTarget(option: '15m' | '1h' | 'tomorrow', now: Date): Date {
+  const target = new Date(now);
+  if (option === '15m') target.setMinutes(target.getMinutes() + 15);
+  else if (option === '1h') target.setHours(target.getHours() + 1);
+  else target.setDate(target.getDate() + 1);
+  return target;
+}

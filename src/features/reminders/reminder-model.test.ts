@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextOccurrence } from './reminder-model';
+import { nextOccurrence, snoozeTarget } from './reminder-model';
 
 const now = new Date('2026-06-01T10:00:00');
 const due = new Date('2026-06-01T18:00:00').toISOString();
@@ -25,4 +25,19 @@ test('monthly recurrence clamps short months and preserves original anchor', () 
 
 test('selected weekdays skip non-selected days', () => {
   assert.equal(nextOccurrence({ offset: 'due', recurrence: 'weekdays', customAt: null, weekdays: [1, 3, 5] }, due, true, new Date('2026-06-02T10:00:00'), 'UTC'), new Date('2026-06-03T18:00:00').toISOString());
+});
+
+
+test('snooze targets are deterministic and do not change recurrence configuration', () => {
+  const original = new Date('2026-06-01T15:59:00');
+  assert.equal(snoozeTarget('1h', original).toISOString(), new Date('2026-06-01T16:59:00').toISOString());
+  assert.equal(snoozeTarget('15m', original).toISOString(), new Date('2026-06-01T16:14:00').toISOString());
+  assert.equal(snoozeTarget('tomorrow', original).getDate(), 2);
+});
+
+test('custom snooze remains future while recurrence calculates separately', () => {
+  const input = { offset: 'custom' as const, recurrence: 'daily' as const, customAt: new Date('2026-06-01T16:59:00').toISOString(), weekdays: [] };
+  const snoozed = nextOccurrence(input, due, true, new Date('2026-06-01T15:59:00'), 'UTC');
+  const recurring = nextOccurrence({ ...input, customAt: due }, due, true, new Date('2026-06-01T16:00:00'), 'UTC');
+  assert.notEqual(snoozed, recurring);
 });

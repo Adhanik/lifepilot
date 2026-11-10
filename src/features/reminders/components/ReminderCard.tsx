@@ -10,7 +10,8 @@ export function ReminderCard({ task }: { task: Task }) {
   if (!reminder) return null;
   const next = reminder.nextAt ? new Date(reminder.nextAt).toLocaleString() : 'Not scheduled';
   return <Card style={styles.card}>
-    <Text style={typography.subheading}>Next reminder</Text><Text style={styles.next}>{next}</Text>
+    <Text style={typography.subheading}>{reminder.snoozedUntil ? 'Snoozed until' : 'Next reminder'}</Text><Text style={styles.next}>{next}</Text>
+    {reminder.snoozedUntil ? <Text style={typography.caption}>This snooze changes only the current occurrence. Your repeating schedule is unchanged.</Text> : null}
     <Text style={typography.caption}>{reminder.recurrence === 'once' ? 'One time' : reminder.recurrence === 'weekdays' ? 'Selected weekdays' : `Every ${reminder.recurrence.replace('ly', '')}`}</Text>
     {reminder.status !== 'scheduled' ? <Text style={styles.warning}>Check notification permission in Settings. You can edit this task to schedule again.</Text> : null}
     <View style={styles.actions}>

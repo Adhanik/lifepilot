@@ -12,7 +12,7 @@ import { Button } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 
 export function TaskForm({ task }: { task?: Task }) {
-  const { saveTask, removeTask, changeStatus, reminders } = useTasks();
+  const { saveTask, removeTask, changeStatus, reminders, tasks } = useTasks();
   const [title, setTitle] = useState(task?.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [category, setCategory] = useState<TaskInput['category']>(task?.category ?? null);
@@ -23,6 +23,19 @@ export function TaskForm({ task }: { task?: Task }) {
   const [saving, setSaving] = useState(false);
   const [reminder, setReminder] = useState<ReminderInput | null | undefined>(undefined);
   async function save() {
+    const normalizedTitle = title.trim().replace(/\s+/g, ' ').toLowerCase();
+    const duplicate = !task && tasks.find((item) => item.status !== 'completed' && item.title.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedTitle);
+    if (duplicate) {
+      Alert.alert('A similar task exists', `“${duplicate.title}” is already active. You can review it or create a separate task.`, [
+        { text: 'View existing task', onPress: () => router.replace(`/tasks/${duplicate.id}`) },
+        { text: 'Create anyway', onPress: () => void persist() },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
+    await persist();
+  }
+  async function persist() {
     setSaving(true);
     try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime }, task?.id, reminder); router.back(); }
     catch (error) { Alert.alert('Task not saved', error instanceof Error ? error.message : 'Please try again. Your existing data is unchanged.'); }

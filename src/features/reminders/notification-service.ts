@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { AppState, Platform } from 'react-native';
-import { Reminder, nextOccurrence } from './reminder-model';
+import { Platform } from 'react-native';
+import { Reminder, nextOccurrence, snoozeTarget } from './reminder-model';
 import { history, listReminders, updateSchedule } from './reminder-repository';
 import type { Task } from '@/features/tasks/task-model';
 
@@ -20,6 +20,8 @@ export async function configureNotificationActions() {
 }
 
 export async function scheduleReminder(db: SQLiteDatabase, reminder: Reminder, task: Task, now = new Date(), clearSnooze = false) {
+  const fresh = (await listReminders(db)).find((item) => item.id === reminder.id);
+  if (fresh && !clearSnooze) reminder = fresh;
   const permission = await getNotificationPermission();
   if (!permission.granted) { await updateSchedule(db, reminder.id, null, null); return; }
   if (task.deletedAt || (task.status === 'completed' && reminder.recurrence === 'once')) { await updateSchedule(db, reminder.id, null, null); return; }
@@ -30,7 +32,7 @@ export async function scheduleReminder(db: SQLiteDatabase, reminder: Reminder, t
   await Promise.all(stale.map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
   if (!nextAt) { await updateSchedule(db, reminder.id, null, null, null); if (reminder.nextAt) await history(db, reminder.id, 'missed'); return; }
   const seconds = Math.max(1, Math.ceil((new Date(nextAt).getTime() - now.getTime()) / 1000));
-  const identifier = await Notifications.scheduleNotificationAsync({ content: { title: task.title, body: task.description || 'A little nudge from LifePilot.', data: { taskId: task.id, reminderId: reminder.id }, categoryIdentifier: 'lifepilot_reminder', ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}) }, trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, repeats: false } });
+  const identifier = await Notifications.scheduleNotificationAsync({ content: { title: task.title, body: task.description || 'It’s time for this task.', data: { taskId: task.id, reminderId: reminder.id }, categoryIdentifier: 'lifepilot_reminder', ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}) }, trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, repeats: false } });
   await updateSchedule(db, reminder.id, nextAt, identifier, null);
   await history(db, reminder.id, 'scheduled', nextAt);
 }
@@ -56,14 +58,17 @@ export async function cancelReminder(db: SQLiteDatabase, reminder: Reminder | nu
   await updateSchedule(db, reminder.id, null, null, null);
 }
 
-export async function snoozeReminder(db: SQLiteDatabase, task: Task, reminder: Reminder, option: '15m' | '1h' | 'tomorrow') {
-  const date = new Date();
-  if (option === '15m') date.setMinutes(date.getMinutes() + 15);
-  else if (option === '1h') date.setHours(date.getHours() + 1);
-  else date.setDate(date.getDate() + 1);
+export async function snoozeReminder(db: SQLiteDatabase, task: Task, reminder: Reminder, option: '15m' | '1h' | 'tomorrow', now = new Date()) {
+  const date = snoozeTarget(option, now);
+  if (reminder.snoozedUntil === date.toISOString() && reminder.nextAt === date.toISOString()) return;
   await cancelReminder(db, reminder);
   const updated = { ...reminder, snoozedUntil: date.toISOString(), nextAt: null };
   await updateSchedule(db, reminder.id, null, null, date.toISOString());
-  await scheduleReminder(db, updated, task);
+  await scheduleReminder(db, updated, task, now);
   await history(db, reminder.id, 'snoozed', date.toISOString());
+}
+
+export async function notificationDiagnostics() {
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  return pending.map((item) => ({ id: item.identifier, taskId: item.content.data?.taskId, reminderId: item.content.data?.reminderId, trigger: item.trigger }));
 }

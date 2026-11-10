@@ -1,5 +1,6 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
+import { AppState } from 'react-native';
 import { createTask, deleteTask, listTasks, setTaskStatus, updateTask } from './task-repository';
 import { Task, TaskInput, TaskStatus } from './task-model';
 import { prepareTaskInput } from './task-utils';
@@ -55,19 +56,28 @@ export function TaskProvider({ children }: PropsWithChildren) {
   }, [db, refresh]);
 
   useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void reconcileReminders(db, tasks).then(refresh).catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [db, tasks, refresh]);
+
+  useEffect(() => {
     const response = Notifications.addNotificationResponseReceivedListener((event) => {
       const taskId = event.notification.request.content.data?.taskId;
       if (typeof taskId !== 'string') return;
       const action = event.actionIdentifier;
-      void getReminder(db, taskId).then(async (reminder) => {
-        if (!reminder) return;
+      void (async () => {
+        const reminder = await getReminder(db, taskId);
         const task = (await listTasks(db)).find((item) => item.id === taskId);
-        if (task) await scheduleReminder(db, reminder, task, new Date(), true);
-      });
-      if (action === 'complete') void changeStatus(taskId, 'completed');
-      else if (action === 'snooze15') void snooze(taskId, '15m');
-      else if (action === 'snooze1h') void snooze(taskId, '1h');
-      else if (action === 'snoozeTomorrow') void snooze(taskId, 'tomorrow');
+        if (!reminder || !task) return;
+        if (action === 'complete') await changeStatus(taskId, 'completed');
+        else if (action === 'snooze15') await snooze(taskId, '15m');
+        else if (action === 'snooze1h') await snooze(taskId, '1h');
+        else if (action === 'snoozeTomorrow') await snooze(taskId, 'tomorrow');
+        else await scheduleReminder(db, reminder, task, new Date(), true);
+        await refresh();
+      })().catch(() => setError('A notification action could not be completed. Reopen the task to review its reminder.'));
     });
     const received = Notifications.addNotificationReceivedListener((event) => {
       const taskId = event.request.content.data?.taskId;
