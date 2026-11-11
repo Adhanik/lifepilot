@@ -10,7 +10,7 @@ test('model prompt supplies local time and only selected task context', () => {
 });
 test('system prompt prohibits direct mutations and ambiguous matching', () => {
   assert.ok(systemPrompt().includes('Never execute actions'));
-  assert.ok(systemPrompt().includes('request clarification'));
+  assert.ok(systemPrompt().includes('require clarification'));
 });
 
 

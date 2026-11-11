@@ -2,21 +2,24 @@ import Constants from 'expo-constants';
 import { assistantResponseSchema, AssistantResponse } from './assistant-schema';
 import type { Task } from '@/features/tasks/task-model';
 import type { Reminder } from '@/features/reminders/reminder-model';
-import { groupTasks } from '@/features/tasks/task-utils';
-
+import { localTaskProposal } from './local-proposal';
+import { deterministicTaskAnswer } from './task-answers';
 export function gatewayUrl(hostUri?: string): string {
   return process.env.EXPO_PUBLIC_AI_GATEWAY_URL ?? `http://${hostUri?.split(':')[0] ?? '127.0.0.1'}:8787/v1/assistant`;
 }
 export async function requestAssistant(message: string, tasks: Task[], reminders: Record<string, Reminder>, history: { role: string; content: string }[], cancellation?: AbortSignal): Promise<AssistantResponse> {
   const hostUri = Constants.expoConfig?.hostUri;
+  const proposal = localTaskProposal(message);
+  if (proposal) return proposal;
+  const deterministic = deterministicTaskAnswer(message, tasks, reminders);
+  if (deterministic) return { type: 'answer', message: deterministic };
   const host = hostUri?.split(':')[0] ?? '127.0.0.1';
   const url = gatewayUrl(hostUri);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort('timeout'), 35000);
   const cancel = () => controller.abort('cancelled');
   cancellation?.addEventListener('abort', cancel, { once: true });
-  const groups = groupTasks(tasks);
-  const relevant = message.toLowerCase().includes('complete') || message.toLowerCase().includes('completed') ? groups.completed : tasks.filter((task) => task.status !== 'completed');
+  const relevant = message.toLowerCase().includes('complete') || message.toLowerCase().includes('completed') ? tasks.filter((task) => task.status === 'completed') : tasks.filter((task) => task.status !== 'completed');
   try {
     const response = await fetch(url, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: new Date().toISOString(), history: history.slice(-8), tasks: relevant.slice(0, 50).map((task) => ({ ...task, reminder: reminders[task.id] ?? null })) }) });
     if (!response.ok) {

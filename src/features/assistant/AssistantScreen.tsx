@@ -5,9 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { router } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
+import { executeConfirmedAction } from './action-executor';
 import { requestAssistant } from './assistant-client';
 import { AssistantAction } from './assistant-schema';
-import { addMessage, clearConversations, getConversation, Message, setMessageStatus } from './conversation-repository';
+import { addMessage, clearConversations, getConversation, Message, setMessageStatus, claimMessage } from './conversation-repository';
 import { Button, Card } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 const prompts = ['Remind me to pay my electricity bill tomorrow at 3 PM.', 'What tasks do I have today?', 'Show my overdue tasks.', 'What should I focus on today?'];
@@ -42,14 +43,8 @@ export default function AssistantScreen() {
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
     try {
-      if (action.type === 'create_task') await saveTask(action.task, undefined, action.reminder);
-      if (action.type === 'update_task') await saveTask(action.task, action.taskId, action.reminder);
-      if (action.type === 'set_status') await changeStatus(action.taskId, action.status);
-      if (action.type === 'delete_task') await removeTask(action.taskId);
-      if (action.type === 'snooze') await snooze(action.taskId, action.option);
-      if (action.type === 'cancel_reminder') { const task = tasks.find((item) => item.id === action.taskId); if (task) await saveTask(task, task.id, null); }
-      await setMessageStatus(db, message.id, 'executed');
-      setMessages((await getConversation(db, conversationId)).messages);
+      const executed = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+      if (executed) setMessages((await getConversation(db, conversationId)).messages);
     } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
   }
   function edit(action: AssistantAction) { router.push(action.type === 'create_task' ? '/tasks/new' : `/tasks/${action.taskId}`); }

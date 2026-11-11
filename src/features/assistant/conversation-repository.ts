@@ -15,4 +15,6 @@ export async function addMessage(db: SQLiteDatabase, conversationId: string, mes
   return result.lastInsertRowId;
 }
 export async function setMessageStatus(db: SQLiteDatabase, id: number, status: Message['status']) { await db.runAsync('UPDATE messages SET status = ? WHERE id = ?', status, id); }
+export async function claimMessage(db: SQLiteDatabase, id: number): Promise<boolean> { const result = await db.runAsync(`UPDATE messages SET status = 'executed' WHERE id = ? AND status = 'pending'`, id); return result.changes === 1; }
+export async function cancelMessage(db: SQLiteDatabase, id: number) { await setMessageStatus(db, id, 'cancelled'); }
 export async function clearConversations(db: SQLiteDatabase) { await db.runAsync('DELETE FROM conversations'); }
