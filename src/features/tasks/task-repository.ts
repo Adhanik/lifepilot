@@ -10,6 +10,11 @@ export async function listTasks(db: SQLiteDatabase): Promise<Task[]> {
   return rows.map(toTask);
 }
 
+export async function getTask(db: SQLiteDatabase, id: string): Promise<Task | null> {
+  const row = await db.getFirstAsync<TaskRow>('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL', id);
+  return row ? toTask(row) : null;
+}
+
 export async function createTask(db: SQLiteDatabase, id: string, input: TaskInput, timestamp: string): Promise<void> {
   await db.runAsync(
     `INSERT INTO tasks

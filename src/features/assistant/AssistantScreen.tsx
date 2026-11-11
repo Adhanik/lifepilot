@@ -9,6 +9,8 @@ import { executeConfirmedAction } from './action-executor';
 import { parseStructuredIntention } from './intent-parser';
 import { intentProposal } from './intent-model';
 import { resolveReminderIntent } from './pending-intent';
+import { resolveTaskDraft, TaskDraft } from './task-draft';
+import { getTaskDraft, saveTaskDraft } from './conversation-repository';
 import { savePendingIntent, getPendingIntent } from './conversation-repository';
 import { requestAssistant } from './assistant-client';
 import { AssistantAction } from './assistant-schema';
@@ -24,21 +26,20 @@ export default function AssistantScreen() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [pendingIntent, setPendingIntent] = useState<import('./pending-intent').PendingIntent | null>(null);
+  const [pendingIntent, setPendingIntent] = useState<TaskDraft | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => { const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true)); const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false)); return () => { show.remove(); hide.remove(); request.current?.abort(); }; }, []);
-  useEffect(() => { void getConversation(db).then(async (c) => { setConversationId(c.id); setMessages(c.messages); setPendingIntent(await getPendingIntent(db, c.id)); }); }, [db]);
+  useEffect(() => { void getConversation(db).then(async (c) => { setConversationId(c.id); setMessages(c.messages); setPendingIntent(await getTaskDraft(db, c.id)); }); }, [db]);
   async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
     setError('');
-    const structured = parseStructuredIntention(text, new Date());
-    const resolution = structured ? (structured.day && structured.time.kind !== 'missing' ? { intent: null, response: intentProposal(structured, new Date()) } : structured.day && structured.time.kind === 'morning' ? { intent: null, response: intentProposal(structured, new Date()) } : structured.day && structured.time.kind === 'missing' ? { intent: null, response: { type: 'clarification' as const, message: `What time should I use for ${structured.title}?` } } : null) : resolveReminderIntent(text, pendingIntent);
+    const resolution = resolveTaskDraft(text, pendingIntent);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
       await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: resolution.response.type === 'proposal' ? 'pending' : 'complete', action: resolution.response.type === 'proposal' ? resolution.response.action : undefined });
-      await savePendingIntent(db, conversationId, resolution.intent); setPendingIntent(resolution.intent);
+      await saveTaskDraft(db, conversationId, resolution.draft); setPendingIntent(resolution.draft);
       setMessages((await getConversation(db, conversationId)).messages); setInput(''); return;
     }
     setLoading(true); setInput('');
@@ -57,13 +58,16 @@ export default function AssistantScreen() {
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
     try {
-      await savePendingIntent(db, conversationId, null); setPendingIntent(null);
+      await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
       const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
       if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
       setMessages((await getConversation(db, conversationId)).messages);
     } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
   }
-  function edit(action: AssistantAction) { router.push(action.type === 'create_task' ? '/tasks/new' : `/tasks/${action.taskId}`); }
+  function edit(action: AssistantAction) {
+    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '' } });
+    else router.push(`/tasks/${action.taskId}`);
+  }
 
   return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
     <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>

@@ -11,17 +11,17 @@ import { useTasks } from '../TaskContext';
 import { Button } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 
-export function TaskForm({ task }: { task?: Task }) {
+export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInput; reminder: ReminderInput | null } }) {
   const { saveTask, removeTask, changeStatus, reminders, tasks } = useTasks();
-  const [title, setTitle] = useState(task?.title ?? '');
+  const [title, setTitle] = useState(task?.title ?? draft?.task.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [category, setCategory] = useState<TaskInput['category']>(task?.category ?? null);
   const [priority, setPriority] = useState(task?.priority ?? 'none');
   const [status, setStatus] = useState(task?.status ?? 'active');
-  const [dueAt, setDueAt] = useState(task?.dueAt ? new Date(task.dueAt) : null);
-  const [dueHasTime, setDueHasTime] = useState(task?.dueHasTime ?? false);
+  const [dueAt, setDueAt] = useState(task?.dueAt || draft?.task.dueAt ? new Date(task?.dueAt ?? draft!.task.dueAt!) : null);
+  const [dueHasTime, setDueHasTime] = useState(task?.dueHasTime ?? draft?.task.dueHasTime ?? false);
   const [saving, setSaving] = useState(false);
-  const [reminder, setReminder] = useState<ReminderInput | null | undefined>(undefined);
+  const [reminder, setReminder] = useState<ReminderInput | null | undefined>(draft?.reminder ?? undefined);
   async function save() {
     const normalizedTitle = title.trim().replace(/\s+/g, ' ').toLowerCase();
     const duplicate = !task && tasks.find((item) => item.status !== 'completed' && item.title.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedTitle);

@@ -1,7 +1,7 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { AppState } from 'react-native';
-import { createTask, deleteTask, listTasks, setTaskStatus, updateTask } from './task-repository';
+import { createTask, deleteTask, getTask, listTasks, setTaskStatus, updateTask } from './task-repository';
 import { Task, TaskInput, TaskStatus } from './task-model';
 import { prepareTaskInput } from './task-utils';
 import { getReminder, listReminders, saveReminder, history } from '@/features/reminders/reminder-repository';
@@ -43,11 +43,13 @@ export function TaskProvider({ children }: PropsWithChildren) {
       setTasks(nextTasks);
       setReminders(Object.fromEntries((await listReminders(db)).map((item) => [item.taskId, item])));
       setError(null);
+      return nextTasks;
     } catch {
       setError('Your tasks could not be loaded. Please reopen LifePilot to try again. Your saved data has not been changed.');
       throw new Error('Tasks could not be refreshed.');
     }
   }, [db]);
+
 
   useEffect(() => {
     void listTasks(db).then(async (loaded) => {
@@ -119,7 +121,10 @@ export function TaskProvider({ children }: PropsWithChildren) {
         reminderScheduled = Boolean(saved?.notificationId && saved.status === 'scheduled');
       }
     }
-    await refresh();
+    const persisted = await getTask(db, taskId);
+    if (!persisted) throw new Error('The task could not be verified after saving.');
+    const refreshed = await refresh();
+    if (!refreshed.some((task) => task.id === taskId)) throw new Error('The saved task did not appear in the refreshed task list.');
     return { taskId, reminderScheduled };
   }, [db, refresh]);
 
