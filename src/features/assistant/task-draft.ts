@@ -29,8 +29,15 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
   else if (/morning/i.test(text) && base.time.kind === 'missing') base.time = { kind: 'morning' };
   if (!base.title) return { draft: base, response: { type: 'clarification', message: 'What is the task?' } };
   if (!base.dayPreference && !base.dueAt) {
-    if (base.reminderRequested) return { draft: base, response: { type: 'clarification', message: `When should I remind you about ${base.title}?` } };
-    return { draft: null, response: proposal(base, now) };
+    if (base.time.kind === 'exact' && !base.reminderRequested) {
+      const candidate = new Date(now);
+      candidate.setHours(base.time.hour ?? 0, base.time.minute ?? 0, 0, 0);
+      if (candidate <= now) return { draft: base, response: { type: 'clarification', message: `${base.title} at ${base.time.hour}:${String(base.time.minute ?? 0).padStart(2, '0')} has already passed today. Did you mean tomorrow?` } };
+      base.dayPreference = 'today';
+    } else {
+      if (base.reminderRequested) return { draft: base, response: { type: 'clarification', message: `When should I remind you about ${base.title}?` } };
+      return { draft: null, response: proposal(base, now) };
+    }
   }
   if (base.dayPreference === 'next_week' && base.weekday === null && newIntention && !/next week/i.test(text)) return { draft: base, response: { type: 'clarification', message: 'Which day next week should I use?' } };
   if (base.dayPreference === 'next_week' && base.weekday === null && base.time.kind === 'exact' && newIntention && /next week/i.test(text)) return { draft: base, response: { type: 'clarification', message: 'Which day next week should I use?' } };
@@ -66,7 +73,7 @@ function parseExactTime(text: string): TaskDraft['time'] | null {
 function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: false, recurrence: 'once', provenance: 'missing' }; }
 function extractTitle(text: string): string | null {
   let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
-  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning)\b/ig, '');
+  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
   title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
 }

@@ -29,5 +29,18 @@ test('health insurance context is retained by renew clarification', () => {
 test('saved future task is in upcoming and unscheduled task in no deadline', () => {
   const base: Task = { id: '1', title: 'Test', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(now.getTime() + 86400000).toISOString(), dueHasTime: true, createdAt: now.toISOString(), updatedAt: now.toISOString(), completedAt: null, deletedAt: null, revision: 1 };
   assert.ok(groupTasks([base]).upcoming.some((task) => task.id === '1'));
+test('older walk proposal retains its own data when confirmed after a newer task', () => {
+  const walk = handleAssistantMessage('I have to go for walk in afternoon at 2pm', null, [], {}, now)!;
+  const supplement = handleAssistantMessage('I have to eat supplement tomorrow at 2pm', null, [], {}, now)!;
+  const walkAction = actionOf(walk);
+  const supplementAction = actionOf(supplement);
+  if (walkAction.type !== 'create_task' || supplementAction.type !== 'create_task') assert.fail('Expected create actions');
+  assert.equal(walkAction.task.title, 'Go for a walk');
+  assert.equal(supplementAction.task.title, 'Eat supplement');
+  assert.equal(new Date(walkAction.task.dueAt!).getHours(), 14);
+  assert.equal(new Date(supplementAction.task.dueAt!).getHours(), 14);
+  assert.equal(new Date(supplementAction.task.dueAt!).getDate() - new Date(walkAction.task.dueAt!).getDate(), 1);
+});
+
   assert.ok(groupTasks([{ ...base, dueAt: null, dueHasTime: false }]).unscheduled.some((task) => task.id === '1'));
 });
