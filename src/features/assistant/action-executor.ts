@@ -15,7 +15,7 @@ export async function executeConfirmedAction(action: AssistantAction, services: 
   if (!await services.claim()) return { executed: false, reminderScheduled: null };
   let reminderScheduled: boolean | null = null;
   let taskId: string | undefined;
-  if (action.type === 'create_task') { const result = await services.saveTask(action.task, undefined, action.reminder); reminderScheduled = result.reminderScheduled; taskId = result.taskId; }
+  if (action.type === 'create_task') { const result = await services.saveTask(action.task, action.linkedTaskId, action.reminder); reminderScheduled = result.reminderScheduled; taskId = result.taskId; }
   if (action.type === 'update_task') await services.saveTask(action.task, action.taskId, action.reminder);
   if (action.type === 'set_status') await services.changeStatus(action.taskId, action.status);
   if (action.type === 'delete_task') await services.removeTask(action.taskId);

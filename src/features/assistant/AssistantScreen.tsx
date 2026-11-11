@@ -73,7 +73,7 @@ export default function AssistantScreen() {
     const action = message.action;
     if (!action) return;
     if (message.taskId) { router.push(`/tasks/${message.taskId}`); return; }
-    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '', proposalId: message.proposalId ?? String(message.id) } });
+    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '', proposalId: message.proposalId ?? String(message.id), linkedTaskId: message.taskId ?? '' } });
     else router.push(`/tasks/${action.taskId}`);
   }
 

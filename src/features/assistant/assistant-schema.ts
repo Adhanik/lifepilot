@@ -16,7 +16,7 @@ const taskInput = z.object({
   dueHasTime: z.boolean(),
 }).strict();
 const action = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('create_task'), task: taskInput, reminder: reminderInput.nullable() }).strict(),
+  z.object({ type: z.literal('create_task'), task: taskInput, reminder: reminderInput.nullable(), linkedTaskId: z.string().optional() }).strict(),
   z.object({ type: z.literal('update_task'), taskId: z.string().min(1), task: taskInput, reminder: reminderInput.nullable() }).strict(),
   z.object({ type: z.literal('set_status'), taskId: z.string().min(1), status: z.enum(['active', 'waiting', 'completed']) }).strict(),
   z.object({ type: z.literal('delete_task'), taskId: z.string().min(1) }).strict(),

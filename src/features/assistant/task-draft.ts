@@ -1,7 +1,7 @@
 import type { AssistantResponse } from './assistant-schema';
 import type { TaskInput } from '@/features/tasks/task-model';
 import type { ReminderInput } from '@/features/reminders/reminder-model';
-export type TaskDraft = { title: string | null; dueAt: string | null; dayPreference: 'today' | 'tomorrow' | 'next_week' | 'next_weekend' | 'weekday' | null; weekday: number | null; time: { kind: 'exact' | 'morning' | 'missing'; hour?: number; minute?: number }; reminderRequested: boolean; recurrence: 'once' | 'daily' | 'weekly' | 'monthly'; provenance: 'provided' | 'suggested' | 'missing' };
+export type TaskDraft = { title: string | null; dueAt: string | null; dayPreference: 'today' | 'tomorrow' | 'next_week' | 'next_weekend' | 'weekday' | null; weekday: number | null; time: { kind: 'exact' | 'morning' | 'missing'; hour?: number; minute?: number }; reminderRequested: boolean; recurrence: 'once' | 'daily' | 'weekly' | 'monthly'; provenance: 'provided' | 'suggested' | 'missing'; informational?: boolean };
 const weekdays: Record<string, number> = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
 
 export function resolveTaskDraft(message: string, previous: TaskDraft | null, now = new Date()): { draft: TaskDraft | null; response: AssistantResponse } | null {
@@ -12,7 +12,12 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
     const candidateTitle = extractTitle(text);
     const continuation = previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text);
     base.title = continuation ? previous.title : candidateTitle;
-    base.reminderRequested = /remind(?:\s+me)?/i.test(text);
+    base.reminderRequested = /remind(?:\s+me)?/i.test(text) || (!/\b(no reminder|without reminder)\b/i.test(text) && (base.dayPreference !== null || base.time.kind !== 'missing' || !/^(?:i\s+)?(?:need to|have to)\b/i.test(text)));
+    if (continuation) base.reminderRequested = previous!.reminderRequested;
+    base.informational = /^(?:save|note|idea)\b/i.test(text);
+    if (newIntention && previous?.dayPreference && !/\b(tomorrow|today|tonight|next week|next weekend)\b/i.test(text)) base.dayPreference = previous.dayPreference;
+    if (newIntention && previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text)) base.time = previous.time;
+    if (base.informational) base.reminderRequested = false;
     base.recurrence = /every\s+(day|morning)/i.test(text) ? 'daily' : /every\s+week/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
   } else if (!previous) return null;
   if (/^cancel\b/i.test(text)) return { draft: null, response: { type: 'answer', message: 'Draft cancelled. No task was created.' } };
@@ -30,7 +35,8 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
   else if (/morning/i.test(text) && base.time.kind === 'missing') base.time = { kind: 'morning' };
   if (!base.title) return { draft: base, response: { type: 'clarification', message: 'What is the task?' } };
   if (!base.dayPreference && !base.dueAt) {
-    if (base.time.kind === 'exact' && !base.reminderRequested) {
+    if (base.reminderRequested && base.time.kind === 'missing') return { draft: base, response: { type: 'clarification', message: `When should I remind you about ${base.title}?` } };
+    if (base.time.kind === 'exact') {
       const candidate = new Date(now);
       candidate.setHours(base.time.hour ?? 0, base.time.minute ?? 0, 0, 0);
       if (candidate <= now) return { draft: base, response: { type: 'clarification', message: `${base.title} at ${base.time.hour}:${String(base.time.minute ?? 0).padStart(2, '0')} has already passed today. Did you mean tomorrow?` } };
@@ -52,7 +58,7 @@ export function proposal(draft: TaskDraft, now: Date): AssistantResponse {
   if (date && draft.time.kind === 'exact') date.setHours(draft.time.hour ?? 0, draft.time.minute ?? 0, 0, 0);
   if (date && draft.time.kind !== 'exact') date.setHours(9, 0, 0, 0);
   const task: TaskInput = { title: draft.title!, description: null, category: null, priority: 'none', status: 'active', dueAt: date?.toISOString() ?? null, dueHasTime: !!date };
-  const reminder: ReminderInput | null = draft.reminderRequested ? { offset: 'due', customAt: null, recurrence: draft.recurrence, weekdays: [] } : null;
+  const reminder: ReminderInput | null = draft.reminderRequested || (date && date > now && !draft.informational) ? { offset: 'due', customAt: null, recurrence: draft.recurrence, weekdays: [] } : null;
   return { type: 'proposal', message: `Task: ${draft.title}\n${date ? `${draft.provenance === 'provided' && draft.time.kind === 'exact' ? 'Due' : 'Suggested time'}: ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Due: No due date'}\nReminder: ${reminder ? 'At due time' : 'No reminder'}\nRepeat: ${draft.recurrence === 'once' ? 'One time' : draft.recurrence}`, action: { type: 'create_task', task, reminder } };
 }
 function resolveDate(draft: TaskDraft, now: Date): Date {

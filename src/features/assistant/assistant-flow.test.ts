@@ -8,10 +8,20 @@ test('tonight at 10 resolves exact local 10 PM', () => {
   const action = actionOf(result);
   if (action.type === 'create_task') { assert.equal(new Date(action.task.dueAt!).getHours(), 22); assert.equal(action.task.title, 'Go for a walk'); }
 });
-test('short task phrases use local proposal instead of gateway', () => {
+test('short task phrases ask scheduling locally instead of gateway', () => {
   const result = handleAssistantMessage('PF transfer', null, [], {}, now)!;
-  const action = actionOf(result);
-  if (action.type === 'create_task') { assert.equal(action.task.title, 'PF transfer'); assert.equal(action.reminder, null); }
+  assert.equal(result.response.type, 'clarification');
+  assert.equal(result.draft?.title, 'PF transfer');
+});
+test('scheduled ordinary task defaults reminder on like explicit reminder request', () => {
+  const ordinary = actionOf(handleAssistantMessage('Call LIC tomorrow at 2 PM', null, [], {}, now)!);
+  const explicit = actionOf(handleAssistantMessage('Remind me to call LIC tomorrow at 2 PM', null, [], {}, now)!);
+  if (ordinary.type === 'create_task' && explicit.type === 'create_task') { assert.equal(ordinary.reminder?.offset, 'due'); assert.equal(explicit.reminder?.offset, 'due'); }
+});
+test('short task asks when to remind rather than inventing current time', () => {
+  const result = handleAssistantMessage('Talk to Lic agent', null, [], {}, now)!;
+  assert.equal(result.response.type, 'clarification');
+  assert.equal(result.draft?.dueAt, null);
 });
 
 const now = new Date(2026, 10, 11, 10, 0);
@@ -33,7 +43,7 @@ test('walk tomorrow then 6am produces proposal with existing title', () => {
 test('health insurance context is retained by renew clarification', () => {
   let result = handleAssistantMessage('Remind me about health insurance', null, [], {}, now)!;
   result = handleAssistantMessage('Tomorrow', result.draft, [], {}, now)!;
-  result = handleAssistantMessage('I need to renew it', result.draft, [], {}, now)!;
+  result = handleAssistantMessage('I need to renew it at 2 PM', result.draft, [], {}, now)!;
   const action = actionOf(result);
   if (action.type === 'create_task') assert.equal(action.task.title, 'Health insurance');
 });
