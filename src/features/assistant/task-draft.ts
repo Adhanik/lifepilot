@@ -83,6 +83,12 @@ function parseExactTime(text: string): TaskDraft['time'] | null {
     if (contextual[3] !== 'morning' && hour < 12) hour += 12;
     return { kind: 'exact', hour, minute: Number(contextual[2] ?? 0) };
   }
+  const bareHour = text.match(/\b(?:at\s+)?(\d{1,2})\b/i);
+  if (bareHour && /\b(tomorrow|today|tonight)\b/i.test(text)) {
+    let hour = Number(bareHour[1]);
+    if (/\bpm\b|afternoon|evening|tonight/i.test(text) && hour < 12) hour += 12;
+    return { kind: 'exact', hour, minute: 0 };
+  }
   return null;
 }
 function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: false, recurrence: 'once', provenance: 'missing' }; }

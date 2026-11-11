@@ -28,6 +28,11 @@ test('short task asks when to remind rather than inventing current time', () => 
 const now = new Date(2026, 10, 11, 10, 0);
 function actionOf(result: ReturnType<typeof handleAssistantMessage>) { if (result?.response.type === 'proposal') return result.response.action; assert.fail('Expected confirmation proposal'); }
 
+test('tomorrow at 11 resolves 11 AM without another clarification', () => {
+  const result = handleAssistantMessage('Tomorrow at 11', { title: 'BB', dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: true, recurrence: 'once', provenance: 'missing' }, [], {}, now)!;
+  const action = actionOf(result);
+  if (action.type === 'create_task') assert.equal(new Date(action.task.dueAt!).getHours(), 11);
+});
 test('HSBC clarification completes a proposal with title and tomorrow noon', () => {
   let result = handleAssistantMessage('Remind me about HSBC card', null, [], {}, now)!;
   result = handleAssistantMessage('Tomorrow', result.draft, [], {}, now)!;
@@ -59,9 +64,10 @@ test('recurring Monday request preserves title, time and weekly recurrence', () 
   if (action.type === 'create_task') { assert.equal(action.task.title, 'Call insurance agent'); assert.equal(action.reminder?.recurrence, 'weekly'); assert.equal(new Date(action.task.dueAt!).getDay(), 1); }
 });
 test('same-time Ericsson requests are flagged while different times remain separate', () => {
-  const existing: Task = { id: 'ericsson', title: 'PF from Ericsson needs to be filled', description: null, category: null, priority: 'none', status: 'active', dueAt: '2026-11-14T13:00:00Z', dueHasTime: true, createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
+  const existing: Task = { id: 'ericsson', title: 'PF from Ericsson needs to be filled', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(2026, 10, 13, 13, 0).toISOString(), dueHasTime: true, createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
   assert.equal(findTaskDuplicate([existing], 'PF Ericsson', existing.dueAt, 'once')?.id, 'ericsson');
-  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-14T14:00:00Z', 'once'), null);
+  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-13T14:00:00Z', 'once')?.id, 'ericsson');
+  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-15T14:00:00Z', 'once'), null);
 });
 test('saved future task is in upcoming and unscheduled task in no deadline', () => {
   const base: Task = { id: '1', title: 'Test', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(Date.now() + 86400000).toISOString(), dueHasTime: true, createdAt: now.toISOString(), updatedAt: now.toISOString(), completedAt: null, deletedAt: null, revision: 1 };
