@@ -16,7 +16,7 @@ export async function requestAssistant(message: string, tasks: Task[], reminders
   const host = hostUri?.split(':')[0] ?? '127.0.0.1';
   const url = gatewayUrl(hostUri);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort('timeout'), 35000);
+  const timeout = setTimeout(() => controller.abort('timeout'), 40000);
   const cancel = () => controller.abort('cancelled');
   cancellation?.addEventListener('abort', cancel, { once: true });
   const relevant = message.toLowerCase().includes('complete') || message.toLowerCase().includes('completed') ? tasks.filter((task) => task.status === 'completed') : tasks.filter((task) => task.status !== 'completed');
@@ -25,6 +25,7 @@ export async function requestAssistant(message: string, tasks: Task[], reminders
     if (!response.ok) {
       if (response.status === 503) throw new Error('The AI provider is not configured on the local gateway. Follow backend/README.md to configure it.');
       if (response.status === 502) throw new Error('The AI provider rejected the request or returned an invalid response. Check its configuration and try again.');
+      if (response.status === 504) throw new Error('The AI provider timed out. Retry the same request when ready.');
       if (response.status === 429) throw new Error('Too many requests. Please wait a moment.');
       throw new Error('The assistant is temporarily unavailable. Your tasks and reminders still work offline.');
     }

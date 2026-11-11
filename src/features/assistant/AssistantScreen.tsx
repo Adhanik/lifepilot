@@ -6,6 +6,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { router } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
 import { executeConfirmedAction } from './action-executor';
+import { resolveReminderIntent } from './pending-intent';
+import { savePendingIntent, getPendingIntent } from './conversation-repository';
 import { requestAssistant } from './assistant-client';
 import { AssistantAction } from './assistant-schema';
 import { addMessage, clearConversations, getConversation, Message, setMessageStatus, claimMessage } from './conversation-repository';
@@ -20,16 +22,25 @@ export default function AssistantScreen() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [pendingIntent, setPendingIntent] = useState<import('./pending-intent').PendingIntent | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => { const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true)); const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false)); return () => { show.remove(); hide.remove(); request.current?.abort(); }; }, []);
-  useEffect(() => { void getConversation(db).then((c) => { setConversationId(c.id); setMessages(c.messages); }); }, [db]);
-  async function send(text = input) {
+  useEffect(() => { void getConversation(db).then(async (c) => { setConversationId(c.id); setMessages(c.messages); setPendingIntent(await getPendingIntent(db, c.id)); }); }, [db]);
+  async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
-    setLoading(true); setError(''); setInput('');
+    setError('');
+    const resolution = resolveReminderIntent(text, pendingIntent);
+    if (resolution) {
+      if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
+      await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: resolution.response.type === 'proposal' ? 'pending' : 'complete', action: resolution.response.type === 'proposal' ? resolution.response.action : undefined });
+      await savePendingIntent(db, conversationId, resolution.intent); setPendingIntent(resolution.intent);
+      setMessages((await getConversation(db, conversationId)).messages); setInput(''); return;
+    }
+    setLoading(true); setInput('');
     const controller = new AbortController(); request.current = controller;
-    await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
+    if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
     try {
       const response = await requestAssistant(text.trim(), tasks, reminders, messages, controller.signal);
       const action = response.type === 'proposal' ? response.action : undefined;
@@ -51,6 +62,7 @@ export default function AssistantScreen() {
 
   return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
     <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>
+    {pendingIntent ? <Card style={styles.pending}><Text style={typography.bodySmall}>Finishing reminder: {pendingIntent.title ?? 'Choose a task'}</Text><Pressable accessibilityRole="button" onPress={() => { void savePendingIntent(db, conversationId, null); setPendingIntent(null); }}><Text style={styles.dismissText}>Cancel pending reminder</Text></Pressable></Card> : null}
     <ScrollView ref={scroll} contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
       {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
       {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
@@ -68,6 +80,7 @@ export default function AssistantScreen() {
 }
 const styles = StyleSheet.create({
   composerTools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg }, dismiss: { flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }, dismissText: { ...typography.bodySmall, color: colors.primary, fontWeight: '600' },
+  pending: { marginHorizontal: spacing.xl, marginBottom: spacing.sm, gap: spacing.sm },
   safeArea: { flex: 1, backgroundColor: colors.background }, header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.xl, paddingBottom: spacing.md },
   messages: { padding: spacing.xl, gap: spacing.md, flexGrow: 1 }, intro: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
   prompt: { padding: spacing.md, backgroundColor: colors.surface, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border }, promptText: { ...typography.bodySmall, color: colors.primary },
