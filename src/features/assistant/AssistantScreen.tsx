@@ -6,6 +6,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { router } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
 import { executeConfirmedAction } from './action-executor';
+import { parseStructuredIntention } from './intent-parser';
+import { intentProposal } from './intent-model';
 import { resolveReminderIntent } from './pending-intent';
 import { savePendingIntent, getPendingIntent } from './conversation-repository';
 import { requestAssistant } from './assistant-client';
@@ -31,7 +33,8 @@ export default function AssistantScreen() {
   async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
     setError('');
-    const resolution = resolveReminderIntent(text, pendingIntent);
+    const structured = parseStructuredIntention(text, new Date());
+    const resolution = structured ? (structured.day && structured.time.kind !== 'missing' ? { intent: null, response: intentProposal(structured, new Date()) } : structured.day && structured.time.kind === 'morning' ? { intent: null, response: intentProposal(structured, new Date()) } : structured.day && structured.time.kind === 'missing' ? { intent: null, response: { type: 'clarification' as const, message: `What time should I use for ${structured.title}?` } } : null) : resolveReminderIntent(text, pendingIntent);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
       await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: resolution.response.type === 'proposal' ? 'pending' : 'complete', action: resolution.response.type === 'proposal' ? resolution.response.action : undefined });
