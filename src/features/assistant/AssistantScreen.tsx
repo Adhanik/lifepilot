@@ -54,6 +54,7 @@ export default function AssistantScreen() {
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
     try {
+      await savePendingIntent(db, conversationId, null); setPendingIntent(null);
       const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
       if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
       setMessages((await getConversation(db, conversationId)).messages);
@@ -68,7 +69,7 @@ export default function AssistantScreen() {
       {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
       {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
         <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text>
-        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message.action!)} /><Button label="Cancel" variant="secondary" onPress={() => void setMessageStatus(db, message.id, 'cancelled').then(() => getConversation(db, conversationId)).then((next) => setMessages(next.messages))} /></View> : null}
+        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message.action!)} /><Button label="Cancel" variant="secondary" onPress={() => { void setMessageStatus(db, message.id, 'cancelled').then(() => savePendingIntent(db, conversationId, null)).then(() => getConversation(db, conversationId)).then((next) => { setPendingIntent(null); setMessages(next.messages); }); }} /></View> : null}
         {message.status === 'executed' ? <Text style={styles.status}>✓ Completed after confirmation</Text> : null}{message.status === 'cancelled' ? <Text style={styles.status}>Cancelled — no changes made</Text> : null}
       </View>)}
       {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={typography.bodySmall}>Thinking carefully…</Text></View> : null}
