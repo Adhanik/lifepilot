@@ -10,6 +10,7 @@ import { parseStructuredIntention } from './intent-parser';
 import { intentProposal } from './intent-model';
 import { resolveReminderIntent } from './pending-intent';
 import { resolveTaskDraft, TaskDraft } from './task-draft';
+import { handleAssistantMessage } from './assistant-flow';
 import { getTaskDraft, saveTaskDraft } from './conversation-repository';
 import { savePendingIntent, getPendingIntent } from './conversation-repository';
 import { requestAssistant } from './assistant-client';
@@ -35,7 +36,7 @@ export default function AssistantScreen() {
   async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
     setError('');
-    const resolution = resolveTaskDraft(text, pendingIntent);
+    const resolution = handleAssistantMessage(text, pendingIntent, tasks, reminders);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
       await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: resolution.response.type === 'proposal' ? 'pending' : 'complete', action: resolution.response.type === 'proposal' ? resolution.response.action : undefined });

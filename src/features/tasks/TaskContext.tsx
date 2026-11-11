@@ -14,7 +14,7 @@ type TaskContextValue = {
   tasks: Task[];
   error: string | null;
   reminders: Record<string, Reminder>;
-  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean }>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
@@ -110,7 +110,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
     const oldReminder = await getReminder(db, taskId);
     if (id) await updateTask(db, id, cleanInput, timestamp);
     else await createTask(db, taskId, cleanInput, timestamp);
-    let reminderScheduled = false;
+    let reminderScheduled: boolean | null = reminderInput ? false : null;
     if (reminderInput !== undefined) {
       if (oldReminder) await cancelReminder(db, oldReminder);
       const reminder = await saveReminder(db, taskId, reminderInput);

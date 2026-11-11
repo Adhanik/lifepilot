@@ -9,12 +9,14 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
   const newIntention = /(?:remind(?:\s+me)?|(?:i\s+)?(?:have to|need to)\b)/i.test(text);
   const base: TaskDraft = newIntention || !previous ? emptyDraft() : { ...previous };
   if (newIntention) {
-    base.title = extractTitle(text);
+    const candidateTitle = extractTitle(text);
+    const continuation = previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text);
+    base.title = continuation ? previous.title : candidateTitle;
     base.reminderRequested = /remind(?:\s+me)?/i.test(text);
     base.recurrence = /every\s+(day|morning)/i.test(text) ? 'daily' : /every\s+week/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
   } else if (!previous) return null;
   if (/^cancel\b/i.test(text)) return { draft: null, response: { type: 'answer', message: 'Draft cancelled. No task was created.' } };
-  if (newIntention) {
+  if (newIntention || previous) {
     if (/next weekend/i.test(text)) base.dayPreference = 'next_weekend';
     else if (/next week/i.test(text)) base.dayPreference = 'next_week';
     else if (/tomorrow|tom|tmrw/i.test(text)) base.dayPreference = 'tomorrow';
@@ -63,7 +65,7 @@ function parseExactTime(text: string): TaskDraft['time'] | null {
 }
 function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: false, recurrence: 'once', provenance: 'missing' }; }
 function extractTitle(text: string): string | null {
-  let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+for|\s+to)?\s*/i, '').replace(/,?\s*remind me$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
+  let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
   title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning)\b/ig, '');
   title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
