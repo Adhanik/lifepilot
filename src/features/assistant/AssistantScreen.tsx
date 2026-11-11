@@ -54,8 +54,9 @@ export default function AssistantScreen() {
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
     try {
-      const executed = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
-      if (executed) setMessages((await getConversation(db, conversationId)).messages);
+      const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+      if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
+      setMessages((await getConversation(db, conversationId)).messages);
     } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
   }
   function edit(action: AssistantAction) { router.push(action.type === 'create_task' ? '/tasks/new' : `/tasks/${action.taskId}`); }

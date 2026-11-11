@@ -20,7 +20,10 @@ export function parseProviderContent(content: unknown) {
   try {
     return assistantResponseSchema.parse(JSON.parse(trimmed));
   } catch (error) {
-    if (trimmed.length > 0 && trimmed.length <= 6000 && !trimmed.includes('{')) return { type: 'answer' as const, message: trimmed };
+    if (trimmed.length > 0 && trimmed.length <= 6000 && !trimmed.includes('{')) {
+      if (/\b(reminder|task)\b.{0,30}\b(set|created|saved|scheduled|completed|updated|deleted)\b/i.test(trimmed)) return { type: 'clarification' as const, message: 'I could not verify that action. Please review a structured proposal and confirm it before anything is changed.' };
+      return { type: 'answer' as const, message: trimmed };
+    }
     throw error;
   }
 }

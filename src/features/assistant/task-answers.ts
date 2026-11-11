@@ -7,8 +7,8 @@ export function deterministicTaskAnswer(message: string, tasks: Task[], _reminde
   let relevant: Task[] | null = null;
   let label = '';
   if (/overdue|late/.test(lower)) { relevant = groups.overdue; label = 'overdue'; }
-  else if (/today|right now|focus/.test(lower)) { relevant = [...groups.overdue, ...groups.today]; label = 'today'; }
-  else if (/tomorrow/.test(lower) && !/remind|create|add|schedule/.test(lower)) { relevant = tasks.filter((task) => task.dueAt && isTomorrow(new Date(task.dueAt), now) && task.status !== 'completed'); label = 'tomorrow'; }
+  else if (/today|right now|focus/.test(lower) && /what|show|list|tasks|focus/.test(lower)) { relevant = [...groups.overdue, ...groups.today]; label = 'today'; }
+  else if (/tomorrow/.test(lower) && /what|show|list|tasks|planned/.test(lower) && !/remind|create|add|schedule/.test(lower)) { relevant = tasks.filter((task) => task.dueAt && isTomorrow(new Date(task.dueAt), now) && task.status !== 'completed'); label = 'tomorrow'; }
   else if (/high.priority|important/.test(lower)) { relevant = tasks.filter((task) => task.priority === 'high' && task.status !== 'completed'); label = 'high priority'; }
   if (!relevant) return null;
   if (!relevant.length) return `You have no ${label} tasks.`;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { modelMessages, systemPrompt, parseProviderContent } from './prompt';
+import { parseProviderContent, modelMessages, systemPrompt } from './prompt';
 
 test('model prompt supplies local time and only selected task context', () => {
   const messages = modelMessages({ message: 'What is due?', now: '2026-06-01T10:00:00Z', timezone: 'America/New_York', tasks: [{ id: 'task-1', title: 'Pay bill' }], history: [] });
@@ -19,4 +19,8 @@ test('plain provider text is safe only as a conversational answer', () => {
 });
 test('malformed structured action content is rejected', () => {
   assert.throws(() => parseProviderContent('{"type":"proposal","action":{"type":"execute_sql"}}'));
+});
+
+test('false reminder success claim cannot become a verified action', () => {
+  assert.equal(parseProviderContent('Reminder set: Job appointment tomorrow at 12:30 PM.').type, 'clarification');
 });

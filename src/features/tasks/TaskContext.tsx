@@ -14,7 +14,7 @@ type TaskContextValue = {
   tasks: Task[];
   error: string | null;
   reminders: Record<string, Reminder>;
-  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<void>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
@@ -108,12 +108,19 @@ export function TaskProvider({ children }: PropsWithChildren) {
     const oldReminder = await getReminder(db, taskId);
     if (id) await updateTask(db, id, cleanInput, timestamp);
     else await createTask(db, taskId, cleanInput, timestamp);
+    let reminderScheduled = false;
     if (reminderInput !== undefined) {
       if (oldReminder) await cancelReminder(db, oldReminder);
       const reminder = await saveReminder(db, taskId, reminderInput);
-      if (reminder && reminderInput) await scheduleReminder(db, reminder, { ...cleanInput, id: taskId } as Task);
+      if (reminder && reminderInput) {
+        try { await scheduleReminder(db, reminder, { ...cleanInput, id: taskId } as Task); }
+        catch { reminderScheduled = false; }
+        const saved = await getReminder(db, taskId);
+        reminderScheduled = Boolean(saved?.notificationId && saved.status === 'scheduled');
+      }
     }
     await refresh();
+    return { taskId, reminderScheduled };
   }, [db, refresh]);
 
   const changeStatus = useCallback(async (id: string, status: TaskStatus) => {

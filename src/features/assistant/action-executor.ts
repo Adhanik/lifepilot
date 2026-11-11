@@ -4,20 +4,21 @@ import type { ReminderInput } from '@/features/reminders/reminder-model';
 
 type Services = {
   tasks: Task[];
-  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<void>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
   claim: () => Promise<boolean>;
 };
-export async function executeConfirmedAction(action: AssistantAction, services: Services): Promise<boolean> {
+export async function executeConfirmedAction(action: AssistantAction, services: Services): Promise<{ executed: boolean; reminderScheduled: boolean | null }> {
   if (action.type !== 'create_task' && !services.tasks.some((task) => task.id === action.taskId)) throw new Error('This task changed since the proposal. No changes were made.');
-  if (!await services.claim()) return false;
-  if (action.type === 'create_task') await services.saveTask(action.task, undefined, action.reminder);
+  if (!await services.claim()) return { executed: false, reminderScheduled: null };
+  let reminderScheduled: boolean | null = null;
+  if (action.type === 'create_task') reminderScheduled = (await services.saveTask(action.task, undefined, action.reminder)).reminderScheduled;
   if (action.type === 'update_task') await services.saveTask(action.task, action.taskId, action.reminder);
   if (action.type === 'set_status') await services.changeStatus(action.taskId, action.status);
   if (action.type === 'delete_task') await services.removeTask(action.taskId);
   if (action.type === 'snooze') await services.snooze(action.taskId, action.option);
   if (action.type === 'cancel_reminder') { const task = services.tasks.find((item) => item.id === action.taskId); if (task) await services.saveTask(task, task.id, null); }
-  return true;
+  return { executed: true, reminderScheduled };
 }

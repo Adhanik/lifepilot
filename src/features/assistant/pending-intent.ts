@@ -1,12 +1,12 @@
 import type { AssistantResponse } from './assistant-schema';
 
-export type PendingIntent = { kind: 'create_reminder'; title: string | null; dueAt: string | null; recurrence: 'once' | 'daily' | 'weekly' | 'monthly' };
+export type PendingIntent = { kind: 'create_reminder'; title: string | null; dueAt: string | null; recurrence: 'once' | 'daily' | 'weekly' | 'monthly'; datePreference?: 'next_week' | 'next_weekend' | null; afterHour?: number | null };
 export type IntentResolution = { intent: PendingIntent | null; response: AssistantResponse };
 
 export function resolveReminderIntent(message: string, previous: PendingIntent | null, now = new Date()): IntentResolution | null {
   const text = message.trim();
-  if (/^(?:please\s+)?remind me(?:\s+for)?\s*/i.test(text)) {
-    const titleMatch = text.match(/^(?:please\s+)?remind me(?:\s+for|to)?\s*(.*?)(?:\s+(?:today|tomorrow|tom|tmrw|next weekend)\b|$)/i);
+  if (/^(?:please\s+)?remind(?:\s+me)?(?:\s+for)?\s*/i.test(text)) {
+    const titleMatch = text.match(/^(?:please\s+)?remind(?:\s+me)?(?:\s+for|to)?\s*(.*?)(?:\s+(?:today|tomorrow|tom|tmrw|next weekend)\b|$)/i);
     let title = titleMatch?.[1]?.trim() || null;
     if (text.toLowerCase().includes('next weekend')) title = title?.replace(/\bnext weekend\b/ig, '').trim() || null;
     const timing = parseTiming(text, now);
@@ -18,14 +18,30 @@ export function resolveReminderIntent(message: string, previous: PendingIntent |
   if (previous?.kind === 'create_reminder') {
     const timing = parseTiming(text, now);
     const next: PendingIntent = { ...previous, dueAt: timing?.toISOString() ?? previous.dueAt };
-    if (!previous.title) { const cleaned = text.replace(/\b(today|tomorrow|tom|tmrw)\b.*$/i, '').trim(); if (cleaned) next.title = cleaned; }
+    if (!previous.title) { const cleaned = text.replace(/^for\s+/i, '').replace(/\b(today|tomorrow|tom|tmrw|any day in next week|next week|preferably.*|morning.*)\b.*$/i, '').replace(/[ ,]+$/, '').trim(); if (cleaned) next.title = cleaned; }
     if (!next.title) return { intent: next, response: { type: 'clarification', message: 'What is the reminder for?' } };
+    if (!next.dueAt && /next week/i.test(text)) {
+      next.datePreference = 'next_week';
+      const afterHour = text.match(/after\s+(\d{1,2})/i)?.[1];
+      next.afterHour = afterHour ? Number(afterHour) : 9;
+    }
+    if (next.datePreference === 'next_week' && next.title) {
+      const suggestion = new Date(now);
+      const daysUntilTuesday = (2 - suggestion.getDay() + 7) % 7 || 7;
+      suggestion.setDate(suggestion.getDate() + daysUntilTuesday);
+      suggestion.setHours(Math.max(9, next.afterHour ?? 9), 0, 0, 0);
+      return { intent: null, response: proposal(next.title, suggestion, next.recurrence) };
+    }
     if (!next.dueAt) return { intent: next, response: { type: 'clarification', message: `When should I remind you about ${next.title}?` } };
     return { intent: null, response: proposal(next.title, new Date(next.dueAt), next.recurrence) };
   }
+  const intention = text.match(/^(?:i have to|i need to)\s+(.+?)\s+(?:at\s+(\d{1,2})(?::|\.)(\d{2})\s*(am|pm)\s+)?(today|tomorrow|tom|tmrw)(?:\s+at\s+(\d{1,2})(?::|\.)(\d{2})\s*(am|pm))?\.?$/i);
+  if (intention) {
+    const timing = parseTiming(text, now);
+    if (timing) return { intent: null, response: proposal(intention[1], timing, 'once') };
+  }
   return null;
 }
-
 export function parseTiming(text: string, now: Date): Date | null {
   const relative = text.match(/\b(today|tomorrow|tom|tmrw)\b/i)?.[1]?.toLowerCase();
   const time = text.match(/\b(?:at\s+)?(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)\b/i);
