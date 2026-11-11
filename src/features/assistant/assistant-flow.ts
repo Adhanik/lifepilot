@@ -6,16 +6,21 @@ import type { Reminder } from '@/features/reminders/reminder-model';
 
 export function handleAssistantMessage(message: string, draft: TaskDraft | null, tasks: Task[], reminders: Record<string, Reminder>, now = new Date()): { draft: TaskDraft | null; response: AssistantResponse } | null {
   let resolution = resolveTaskDraft(message, draft, now);
-  if (!resolution && !draft && /\b(tomorrow|today|tonight|next week|next weekend|saturday|sunday|monday|tuesday|wednesday|thursday|friday)\b/i.test(message)) {
+  if (!resolution && !draft && /\b(tomorrow|today|tonight|next week|next weekend|saturday|sunday|monday|tuesday|wednesday|thursday|friday|every|daily|weekly)\b/i.test(message)) {
     resolution = resolveTaskDraft(`I need to ${message}`, draft, now);
   }
   if (resolution) return resolution;
+  const answer = deterministicTaskAnswer(message, tasks, reminders, now);
+  if (answer) return { draft: null, response: { type: 'answer', message: answer } };
   const short = message.trim();
+  if (!draft && short.length > 1 && short.length <= 80 && !/[?]/.test(short) && !/^(what|show|list|when|which|why|how)\b/i.test(short)) {
+    const parsed = resolveTaskDraft(`I need to ${short}`, null, now);
+    if (parsed && parsed.draft?.title && (parsed.draft.dayPreference || parsed.draft.time.kind !== 'missing')) return parsed;
+  }
   if (!draft && short.length > 1 && short.length <= 80 && !/[?]/.test(short) && !/^(what|show|list|when|which|why|how)\b/i.test(short)) {
     if (/^(?:save|note|idea)\b/i.test(short)) return { draft: null, response: { type: 'proposal', message: `Task: ${short}\nDue: No due date\nReminder: No reminder\nRepeat: One time`, action: { type: 'create_task', task: { title: short, description: null, category: null, priority: 'none', status: 'active', dueAt: null, dueHasTime: false }, reminder: null } } };
     const pending: TaskDraft = { title: short, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: true, recurrence: 'once', provenance: 'missing' };
     return { draft: pending, response: { type: 'clarification', message: `When should I remind you about ${short}?` } };
   }
-  const answer = deterministicTaskAnswer(message, tasks, reminders, now);
-  return answer ? { draft: null, response: { type: 'answer', message: answer } } : null;
+  return null;
 }

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
+import { findTaskDuplicate } from './duplicate-detection';
 import { executeConfirmedAction } from './action-executor';
 import { parseStructuredIntention } from './intent-parser';
 import { intentProposal } from './intent-model';
@@ -33,6 +34,7 @@ export default function AssistantScreen() {
   const request = useRef<AbortController | null>(null);
   useEffect(() => { const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true)); const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false)); return () => { show.remove(); hide.remove(); request.current?.abort(); }; }, []);
   useEffect(() => { void getConversation(db).then(async (c) => { setConversationId(c.id); setMessages(c.messages); setPendingIntent(await getTaskDraft(db, c.id)); }); }, [db]);
+  useFocusEffect(useCallback(() => { if (conversationId) void getConversation(db, conversationId).then((c) => setMessages(c.messages)); }, [db, conversationId]));
   async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
     setError('');
@@ -60,14 +62,28 @@ export default function AssistantScreen() {
     const action = message.action;
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
-    try {
-      await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
-      const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+    if (action.type === 'create_task' && !action.linkedTaskId) {
+        const duplicate = findTaskDuplicate(tasks, action.task.title, action.task.dueAt, action.reminder?.recurrence ?? 'once');
+        if (duplicate) {
+          Alert.alert('Similar task exists', `You already have “${duplicate.title}” scheduled for ${duplicate.dueAt ? new Date(duplicate.dueAt).toLocaleString() : 'no deadline'}.`, [
+            { text: 'View existing', onPress: () => router.push(`/tasks/${duplicate.id}`) },
+            { text: 'Keep both', onPress: () => void persistConfirmed(message) },
+            { text: 'Cancel', style: 'cancel' },
+          ]);
+          return;
+        }
+      }
+      await persistConfirmed(message);
+  }
+  async function persistConfirmed(message: Message) {
+    const action = message.action;
+    if (!action) return;
+    await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
+    const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
       if (message.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', message.taskId, message.id);
       if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
       if (outcome.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', outcome.taskId, message.id);
       setMessages((await getConversation(db, conversationId)).messages);
-    } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
   }
   function edit(message: Message) {
     const action = message.action;

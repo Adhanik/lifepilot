@@ -18,7 +18,7 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
     if (newIntention && previous?.dayPreference && !/\b(tomorrow|today|tonight|next week|next weekend)\b/i.test(text)) base.dayPreference = previous.dayPreference;
     if (newIntention && previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text)) base.time = previous.time;
     if (base.informational) base.reminderRequested = false;
-    base.recurrence = /every\s+(day|morning)/i.test(text) ? 'daily' : /every\s+week/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
+    base.recurrence = /every\s+(?:day|morning|weekday)|\bdaily\b/i.test(text) ? 'daily' : /every\s+(?:week|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)|\bweekly\b/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
   } else if (!previous) return null;
   if (/^cancel\b/i.test(text)) return { draft: null, response: { type: 'answer', message: 'Draft cancelled. No task was created.' } };
   if (newIntention || previous) {
@@ -89,7 +89,7 @@ function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPrefere
 function extractTitle(text: string): string | null {
   let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me(?:\s+(?:morning|afternoon|evening))?$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
   title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
-  title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
+  title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\bevery\s+(?:day|morning|weekday|week|month|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
 }
 
