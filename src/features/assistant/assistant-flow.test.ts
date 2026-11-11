@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleAssistantMessage } from './assistant-flow';
+import type { Task } from '@/features/tasks/task-model';
 import { groupTasks } from '@/features/tasks/task-utils';
-import { Task } from '@/features/tasks/task-model';
+test('tonight at 10 resolves exact local 10 PM', () => {
+  const result = handleAssistantMessage('I have to go for walk tonight at 10', null, [], {}, new Date(2026, 10, 11, 21, 52))!;
+  const action = actionOf(result);
+  if (action.type === 'create_task') { assert.equal(new Date(action.task.dueAt!).getHours(), 22); assert.equal(action.task.title, 'Go for a walk'); }
+});
+test('short task phrases use local proposal instead of gateway', () => {
+  const result = handleAssistantMessage('PF transfer', null, [], {}, now)!;
+  const action = actionOf(result);
+  if (action.type === 'create_task') { assert.equal(action.task.title, 'PF transfer'); assert.equal(action.reminder, null); }
+});
+
 const now = new Date(2026, 10, 11, 10, 0);
 function actionOf(result: ReturnType<typeof handleAssistantMessage>) { if (result?.response.type === 'proposal') return result.response.action; assert.fail('Expected confirmation proposal'); }
 

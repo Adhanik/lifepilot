@@ -6,7 +6,8 @@ import { createReminders } from './003_create_reminders';
 
 import { createConversations } from './004_create_conversations';
 import { addPendingIntents } from './005_pending_intents';
-const migrations = [{ version: 1, sql: createTasks }, { version: 2, sql: addDueTimePrecision }, { version: 3, sql: createReminders }, { version: 4, sql: createConversations }, { version: 5, sql: addPendingIntents }];
+import { addProposalIdentity } from './006_proposal_identity';
+const migrations = [{ version: 1, sql: createTasks }, { version: 2, sql: addDueTimePrecision }, { version: 3, sql: createReminders }, { version: 4, sql: createConversations }, { version: 5, sql: addPendingIntents }, { version: 6, sql: addProposalIdentity }];
 
 export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');

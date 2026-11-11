@@ -17,7 +17,8 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
   } else if (!previous) return null;
   if (/^cancel\b/i.test(text)) return { draft: null, response: { type: 'answer', message: 'Draft cancelled. No task was created.' } };
   if (newIntention || previous) {
-    if (/next weekend/i.test(text)) base.dayPreference = 'next_weekend';
+    if (/tonight/i.test(text)) base.dayPreference = 'today';
+    else if (/next weekend/i.test(text)) base.dayPreference = 'next_weekend';
     else if (/next week/i.test(text)) base.dayPreference = 'next_week';
     else if (/tomorrow|tom|tmrw/i.test(text)) base.dayPreference = 'tomorrow';
     else if (/today/i.test(text)) base.dayPreference = 'today';
@@ -64,16 +65,24 @@ function resolveDate(draft: TaskDraft, now: Date): Date {
 }
 function parseExactTime(text: string): TaskDraft['time'] | null {
   const match = text.match(/\b(?:at\s+)?(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)\b/i);
-  if (!match) return null;
-  let hour = Number(match[1]);
-  if (match[3].toLowerCase() === 'pm' && hour < 12) hour += 12;
-  if (match[3].toLowerCase() === 'am' && hour === 12) hour = 0;
-  return { kind: 'exact', hour, minute: Number(match[2] ?? 0) };
+  if (match) {
+    let hour = Number(match[1]);
+    if (match[3].toLowerCase() === 'pm' && hour < 12) hour += 12;
+    if (match[3].toLowerCase() === 'am' && hour === 12) hour = 0;
+    return { kind: 'exact', hour, minute: Number(match[2] ?? 0) };
+  }
+  const contextual = text.match(/\b(?:at\s+)?(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(?:in\s+(?:the\s+)?(morning|afternoon|evening)|tonight)\b/i) ?? (/tonight/i.test(text) ? text.match(/\bat\s+(\d{1,2})(?:(?::|\.)(\d{2}))?\b/i) : null);
+  if (contextual) {
+    let hour = Number(contextual[1]);
+    if (contextual[3] !== 'morning' && hour < 12) hour += 12;
+    return { kind: 'exact', hour, minute: Number(contextual[2] ?? 0) };
+  }
+  return null;
 }
 function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: false, recurrence: 'once', provenance: 'missing' }; }
 function extractTitle(text: string): string | null {
-  let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
-  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
+  let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me(?:\s+(?:morning|afternoon|evening))?$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
+  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
   title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
 }

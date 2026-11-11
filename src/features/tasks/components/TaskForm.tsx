@@ -7,12 +7,14 @@ import { ReminderInput } from '@/features/reminders/reminder-model';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { categories, priorities, Task, TaskInput } from '../task-model';
+import { useSQLiteContext } from 'expo-sqlite';
 import { useTasks } from '../TaskContext';
 import { Button } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 
-export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInput; reminder: ReminderInput | null } }) {
+export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInput; reminder: ReminderInput | null; proposalId?: string } }) {
   const { saveTask, removeTask, changeStatus, reminders, tasks } = useTasks();
+  const db = useSQLiteContext();
   const [title, setTitle] = useState(task?.title ?? draft?.task.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
   const [category, setCategory] = useState<TaskInput['category']>(task?.category ?? null);
@@ -37,7 +39,12 @@ export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInp
   }
   async function persist() {
     setSaving(true);
-    try { await saveTask({ title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime }, task?.id, reminder); router.back(); }
+    const input: TaskInput = { title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime };
+    if (draft?.proposalId) {
+      await db.runAsync('UPDATE messages SET proposal_json = ?, content = ? WHERE proposal_id = ?', JSON.stringify({ type: 'create_task', task: input, reminder: reminder ?? null }), `Task: ${input.title}\nDue: ${input.dueAt ? new Date(input.dueAt).toLocaleString() : 'No due date'}\nReminder: ${reminder ? 'At due time' : 'No reminder'}`, draft.proposalId);
+      router.back(); setSaving(false); return;
+    }
+    try { await saveTask(input, task?.id, reminder); router.back(); }
     catch (error) { Alert.alert('Task not saved', error instanceof Error ? error.message : 'Please try again. Your existing data is unchanged.'); }
     finally { setSaving(false); }
   }

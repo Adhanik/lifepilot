@@ -39,7 +39,9 @@ export default function AssistantScreen() {
     const resolution = handleAssistantMessage(text, pendingIntent, tasks, reminders);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
-      await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: resolution.response.type === 'proposal' ? 'pending' : 'complete', action: resolution.response.type === 'proposal' ? resolution.response.action : undefined });
+      const action = resolution.response.type === 'proposal' ? resolution.response.action : undefined;
+      const messageId = await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: action ? 'pending' : 'complete', action });
+      if (action) await db.runAsync('UPDATE messages SET proposal_id = ? WHERE id = ?', `p-${Date.now()}-${messageId}`, messageId);
       await saveTaskDraft(db, conversationId, resolution.draft); setPendingIntent(resolution.draft);
       setMessages((await getConversation(db, conversationId)).messages); setInput(''); return;
     }
@@ -61,12 +63,17 @@ export default function AssistantScreen() {
     try {
       await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
       const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+      if (message.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', message.taskId, message.id);
       if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
+      if (outcome.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', outcome.taskId, message.id);
       setMessages((await getConversation(db, conversationId)).messages);
     } catch (err) { Alert.alert('Action not completed', err instanceof Error ? err.message : 'Please try again.'); }
   }
-  function edit(action: AssistantAction) {
-    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '' } });
+  function edit(message: Message) {
+    const action = message.action;
+    if (!action) return;
+    if (message.taskId) { router.push(`/tasks/${message.taskId}`); return; }
+    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '', proposalId: message.proposalId ?? String(message.id) } });
     else router.push(`/tasks/${action.taskId}`);
   }
 
@@ -77,8 +84,8 @@ export default function AssistantScreen() {
       {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
       {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
         <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text>
-        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message.action!)} /><Button label="Cancel" variant="secondary" onPress={() => { void setMessageStatus(db, message.id, 'cancelled').then(() => savePendingIntent(db, conversationId, null)).then(() => getConversation(db, conversationId)).then((next) => { setPendingIntent(null); setMessages(next.messages); }); }} /></View> : null}
-        {message.status === 'executed' ? <Text style={styles.status}>✓ Completed after confirmation</Text> : null}{message.status === 'cancelled' ? <Text style={styles.status}>Cancelled — no changes made</Text> : null}
+        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message)} /><Button label="Cancel" variant="secondary" onPress={() => { void setMessageStatus(db, message.id, 'cancelled').then(() => savePendingIntent(db, conversationId, null)).then(() => getConversation(db, conversationId)).then((next) => { setPendingIntent(null); setMessages(next.messages); }); }} /></View> : null}
+        {message.status === 'executed' ? <Text style={styles.status}>✓ Task created</Text> : null}{message.status === 'cancelled' ? <Text style={styles.status}>Cancelled — no changes made</Text> : null}
       </View>)}
       {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={typography.bodySmall}>Thinking carefully…</Text></View> : null}
       {error ? <Card style={styles.error}><Text style={styles.errorText}>{error}</Text><Button label="Retry" variant="secondary" onPress={() => void send(messages.filter((item) => item.role === 'user').at(-1)?.content ?? '')} /></Card> : null}
