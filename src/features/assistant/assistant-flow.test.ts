@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleAssistantMessage } from './assistant-flow';
 import type { Task } from '@/features/tasks/task-model';
-import { findTaskDuplicate } from './duplicate-detection';
+import { duplicateRequiringConfirmation, findTaskDuplicate } from './duplicate-detection';
 import { groupTasks } from '@/features/tasks/task-utils';
 test('tonight at 10 resolves exact local 10 PM', () => {
   const result = handleAssistantMessage('I have to go for walk tonight at 10', null, [], {}, new Date(2026, 10, 11, 21, 52))!;
@@ -53,10 +53,13 @@ test('health insurance context is retained by renew clarification', () => {
   const action = actionOf(result);
   if (action.type === 'create_task') assert.equal(action.task.title, 'Health insurance');
 });
-test('duplicate detection matches normalized title and exact schedule only', () => {
+test('duplicate detection matches normalized titles and contains similar titles on the same day', () => {
   const task: Task = { id: '1', title: 'Call  LIC', description: null, category: null, priority: 'none', status: 'active', dueAt: '2026-11-13T14:00:00Z', dueHasTime: true, createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
-  assert.equal(findTaskDuplicate([task], 'call lic', task.dueAt, 'once')?.id, '1');
-  assert.equal(findTaskDuplicate([task], 'call lic', '2026-11-14T14:00:00Z', 'once'), null);
+  assert.equal(findTaskDuplicate([task], 'call lic', task.dueAt)?.task.id, '1');
+  assert.equal(findTaskDuplicate([task], 'Remind me to Call LIC!', task.dueAt)?.kind, 'strong');
+  assert.equal(findTaskDuplicate([task], 'Call LIC', '2026-11-13T15:00:00Z')?.kind, 'possible');
+  assert.equal(findTaskDuplicate([task], 'Call LIC', '2026-11-14T14:00:00Z'), null);
+  assert.equal(findTaskDuplicate([task], 'Email LIC', task.dueAt), null);
 });
 test('recurring Monday request preserves title, time and weekly recurrence', () => {
   const result = handleAssistantMessage('Call insurance agent every mon at 10 am', null, [], {}, now)!;
@@ -65,9 +68,35 @@ test('recurring Monday request preserves title, time and weekly recurrence', () 
 });
 test('same-time Ericsson requests are flagged while different times remain separate', () => {
   const existing: Task = { id: 'ericsson', title: 'PF from Ericsson needs to be filled', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(2026, 10, 13, 13, 0).toISOString(), dueHasTime: true, createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
-  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', existing.dueAt, 'once')?.id, 'ericsson');
-  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-13T14:00:00Z', 'once')?.id, 'ericsson');
-  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-15T14:00:00Z', 'once'), null);
+  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', existing.dueAt)?.task.id, 'ericsson');
+  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-13T14:00:00Z')?.task.id, 'ericsson');
+  assert.equal(findTaskDuplicate([existing], 'PF Ericsson', '2026-11-15T14:00:00Z'), null);
+  assert.equal(findTaskDuplicate([existing], 'PF, Ericsson!', existing.dueAt)?.task.id, 'ericsson');
+  assert.equal(findTaskDuplicate([{ ...existing, status: 'completed' }], 'PF Ericsson', existing.dueAt), null);
+  const parsed = actionOf(handleAssistantMessage('PF Ericsson tomorrow at noon', null, [], {}, new Date(2026, 10, 12, 10, 0))!);
+  if (parsed.type !== 'create_task') assert.fail('Expected create action');
+  assert.equal(parsed.task.title, 'PF Ericsson');
+  assert.equal(new Date(parsed.task.dueAt!).getHours(), 12);
+  assert.equal(findTaskDuplicate([existing], parsed.task.title, parsed.task.dueAt)?.task.id, 'ericsson');
+});
+test('assistant and manual creation both require a fresh explicit duplicate override', () => {
+  const parsed = actionOf(handleAssistantMessage('Remind me to call LIC tomorrow at 2 PM', null, [], {}, now)!);
+  if (parsed.type !== 'create_task') assert.fail('Expected create action');
+  const existing: Task = { ...parsed.task, id: 'existing-lic', createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
+  const manualInput = { ...parsed.task, title: 'Remind me to call LIC' };
+  assert.equal(duplicateRequiringConfirmation([existing], parsed.task)?.task.id, 'existing-lic');
+  assert.equal(duplicateRequiringConfirmation([existing], manualInput)?.task.id, 'existing-lic');
+  assert.equal(duplicateRequiringConfirmation([existing], manualInput, true), null);
+  assert.deepEqual(parsed.reminder, { offset: 'due', customAt: null, recurrence: 'once', weekdays: [] });
+  assert.equal(existing.id, 'existing-lic');
+});
+test('recurring proposals keep their recurrence while requiring duplicate confirmation', () => {
+  const parsed = actionOf(handleAssistantMessage('Call LIC every monday at 2 PM', null, [], {}, now)!);
+  if (parsed.type !== 'create_task') assert.fail('Expected create action');
+  assert.equal(parsed.reminder?.recurrence, 'weekly');
+  const existing: Task = { ...parsed.task, id: 'recurring-lic', createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
+  assert.equal(findTaskDuplicate([existing], parsed.task.title, parsed.task.dueAt)?.kind, 'strong');
+  assert.equal(duplicateRequiringConfirmation([existing], parsed.task)?.kind, 'strong');
 });
 test('saved future task is in upcoming and unscheduled task in no deadline', () => {
   const base: Task = { id: '1', title: 'Test', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(Date.now() + 86400000).toISOString(), dueHasTime: true, createdAt: now.toISOString(), updatedAt: now.toISOString(), completedAt: null, deletedAt: null, revision: 1 };

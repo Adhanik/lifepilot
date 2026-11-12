@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { router, useFocusEffect } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
-import { findTaskDuplicate } from './duplicate-detection';
+import { listTasks } from '@/features/tasks/task-repository';
+import { duplicateRequiringConfirmation } from './duplicate-detection';
 import { executeConfirmedAction } from './action-executor';
 import { parseStructuredIntention } from './intent-parser';
 import { intentProposal } from './intent-model';
@@ -62,22 +63,23 @@ export default function AssistantScreen() {
     const action = message.action;
     if (!action || message.status !== 'pending') return;
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
-    if (action.type === 'create_task' && !action.linkedTaskId) {
-        const duplicate = findTaskDuplicate(tasks, action.task.title, action.task.dueAt, action.reminder?.recurrence ?? 'once');
-        if (duplicate) {
-          Alert.alert('Similar task exists', `You already have “${duplicate.title}” scheduled for ${duplicate.dueAt ? new Date(duplicate.dueAt).toLocaleString() : 'no deadline'}.`, [
-            { text: 'View existing', onPress: () => router.push(`/tasks/${duplicate.id}`) },
-            { text: 'Keep both', onPress: () => void persistConfirmed(message) },
-            { text: 'Cancel', style: 'cancel' },
-          ]);
-          return;
-        }
-      }
-      await persistConfirmed(message);
+    await persistConfirmed(message);
   }
-  async function persistConfirmed(message: Message) {
+  async function persistConfirmed(message: Message, allowDuplicate = false) {
     const action = message.action;
     if (!action) return;
+    if (action.type === 'create_task' && !action.linkedTaskId) {
+      const duplicate = duplicateRequiringConfirmation(await listTasks(db), action.task, allowDuplicate);
+      if (duplicate && !allowDuplicate) {
+        const date = duplicate.task.dueAt ? new Date(duplicate.task.dueAt).toLocaleString() : 'no deadline';
+        Alert.alert(duplicate.kind === 'strong' ? 'This task may already exist' : 'A similar task exists on this date', `Existing: “${duplicate.task.title}” — ${date}.`, [
+          { text: 'Review / update existing', onPress: () => router.push(`/tasks/${duplicate.task.id}`) },
+          { text: 'Create separate task anyway', onPress: () => void persistConfirmed(message, true) },
+          { text: 'Cancel', style: 'cancel' },
+        ]);
+        return;
+      }
+    }
     await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
     const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
       if (message.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', message.taskId, message.id);

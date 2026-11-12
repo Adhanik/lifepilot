@@ -10,10 +10,12 @@ import { categories, priorities, Task, TaskInput } from '../task-model';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useTasks } from '../TaskContext';
 import { Button } from '@/components/ui';
+import { duplicateRequiringConfirmation, TaskDuplicate } from '@/features/assistant/duplicate-detection';
+import { listTasks } from '../task-repository';
 import { colors, radii, spacing, typography } from '@/theme';
 
 export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInput; reminder: ReminderInput | null; proposalId?: string } }) {
-  const { saveTask, removeTask, changeStatus, reminders, tasks } = useTasks();
+  const { saveTask, removeTask, changeStatus, reminders } = useTasks();
   const db = useSQLiteContext();
   const [title, setTitle] = useState(task?.title ?? draft?.task.title ?? '');
   const [description, setDescription] = useState(task?.description ?? '');
@@ -25,21 +27,27 @@ export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInp
   const [saving, setSaving] = useState(false);
   const [reminder, setReminder] = useState<ReminderInput | null | undefined>(draft?.reminder ?? undefined);
   async function save() {
-    const normalizedTitle = title.trim().replace(/\s+/g, ' ').toLowerCase();
-    const duplicate = !task && tasks.find((item) => item.status !== 'completed' && item.title.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedTitle);
-    if (duplicate) {
-      Alert.alert('A similar task exists', `“${duplicate.title}” is already active. You can review it or create a separate task.`, [
-        { text: 'View existing task', onPress: () => router.replace(`/tasks/${duplicate.id}`) },
-        { text: 'Create anyway', onPress: () => void persist() },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-      return;
-    }
-    await persist();
+    await persist(false);
   }
-  async function persist() {
+  function warnDuplicate(duplicate: TaskDuplicate, input: TaskInput) {
+    const date = duplicate.task.dueAt ? new Date(duplicate.task.dueAt).toLocaleString() : 'no deadline';
+    Alert.alert(duplicate.kind === 'strong' ? 'This task may already exist' : 'A similar task exists on this date', `Existing: “${duplicate.task.title}” — ${date}.`, [
+      { text: 'Review / update existing', onPress: () => router.replace(`/tasks/${duplicate.task.id}`) },
+      { text: 'Create separate task anyway', onPress: () => void persist(true, input) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+  async function persist(allowDuplicate: boolean, confirmedInput?: TaskInput) {
     setSaving(true);
-    const input: TaskInput = { title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime };
+    const input: TaskInput = confirmedInput ?? { title, description, category, priority, status, dueAt: dueAt?.toISOString() ?? null, dueHasTime };
+    if (!task) {
+      const duplicate = duplicateRequiringConfirmation(await listTasks(db), input, allowDuplicate);
+      if (duplicate && !allowDuplicate) {
+        warnDuplicate(duplicate, input);
+        setSaving(false);
+        return;
+      }
+    }
     if (draft?.proposalId) {
       await db.runAsync('UPDATE messages SET proposal_json = ?, content = ? WHERE proposal_id = ?', JSON.stringify({ type: 'create_task', task: input, reminder: reminder ?? null }), `Task: ${input.title}\nDue: ${input.dueAt ? new Date(input.dueAt).toLocaleString() : 'No due date'}\nReminder: ${reminder ? 'At due time' : 'No reminder'}`, draft.proposalId);
       router.back(); setSaving(false); return;

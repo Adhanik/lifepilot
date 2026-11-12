@@ -70,6 +70,8 @@ function resolveDate(draft: TaskDraft, now: Date): Date {
   return date;
 }
 function parseExactTime(text: string): TaskDraft['time'] | null {
+  const namedTime = text.match(/\b(?:at\s+)?(noon|midday|midnight)\b/i);
+  if (namedTime) return { kind: 'exact', hour: namedTime[1].toLowerCase() === 'midnight' ? 0 : 12, minute: 0 };
   const match = text.match(/\b(?:at\s+)?(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)\b/i);
   if (match) {
     let hour = Number(match[1]);
@@ -95,7 +97,7 @@ function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPrefere
 function extractTitle(text: string): string | null {
   let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me(?:\s+(?:morning|afternoon|evening))?$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
   title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
-  title = title.replace(/\bat\s+\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?/ig, '').replace(/\bevery\s+(?:day|morning|weekday|week|month|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
+  title = title.replace(/\bat\s+(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|noon|midday|midnight)/ig, '').replace(/\bevery\s+(?:day|morning|weekday|week|month|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
   return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
 }
 
