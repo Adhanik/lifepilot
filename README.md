@@ -19,7 +19,7 @@ Notification permission is requested only when enabling a reminder. If denied, t
 - No server push or background infrastructure is used. A production development build is recommended for native notification-action testing; local notifications are available in Expo Go SDK 58.
 - The database remains authoritative; notification IDs are an implementation detail.
 
-Life Inbox and Assistant remain placeholders. AI, accounts, synchronization, and remote push are not implemented.
+Life Inbox remains a task list. The Assistant has a deterministic local parser for task/reminder creation and edits, persisted conversation drafts, and an optional local AI gateway. Accounts, synchronization, and remote push are not implemented.
 
 ## Run locally
 
@@ -46,7 +46,10 @@ Use `npm run start:standard` instead if you do not need this local certificate w
 
 ```bash
 npx tsc --noEmit
+CI=1 npm test
 npx expo-doctor
 ```
+
+For the iOS reminder E2E command and artifacts, see `.maestro/README.md`. Development and safety conventions are in `AGENTS.md`.
 
 See `LIFEPILOT_PLAN.md` for the approved architecture and development roadmap.

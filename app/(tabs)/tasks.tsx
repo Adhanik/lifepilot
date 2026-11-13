@@ -8,8 +8,8 @@ import { Task } from '@/features/tasks/task-model';
 import { colors, spacing, typography } from '@/theme';
 
 export default function TasksScreen() {
-  const { tasks, error } = useTasks();
-  const groups = groupTasks(tasks);
+  const { tasks, reminders, error } = useTasks();
+  const groups = groupTasks(tasks, reminders);
   const active = tasks.filter((task) => task.status === 'active');
   const waiting = tasks.filter((task) => task.status === 'waiting');
   const sections: [string, Task[]][] = [['Overdue', groups.overdue], ['Today', groups.today], ['Upcoming', groups.upcoming], ['No deadline', groups.unscheduled]];

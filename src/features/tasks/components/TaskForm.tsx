@@ -64,7 +64,7 @@ export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInp
     ]);
   }
   return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Close task form" onPress={() => router.back()} hitSlop={12}><Text style={styles.cancel}>Cancel</Text></Pressable><Text style={typography.heading}>{task ? 'Edit task' : 'New task'}</Text><View style={styles.headerSpacer} /></View>
+    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Close task form" testID="close-task-form" onPress={() => router.back()} hitSlop={12}><Text style={styles.cancel}>Cancel</Text></Pressable><Text style={typography.heading}>{task ? 'Edit task' : 'New task'}</Text><View style={styles.headerSpacer} /></View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Text style={styles.label}>TITLE</Text><TextInput value={title} onChangeText={setTitle} placeholder="What needs to be done?" placeholderTextColor={colors.textTertiary} style={styles.input} maxLength={200} autoFocus={!task} />
       <Text style={styles.label}>DESCRIPTION <Text style={styles.optional}>OPTIONAL</Text></Text><TextInput value={description} onChangeText={setDescription} placeholder="Add helpful details…" placeholderTextColor={colors.textTertiary} style={[styles.input, styles.multiline]} multiline textAlignVertical="top" maxLength={4000} />

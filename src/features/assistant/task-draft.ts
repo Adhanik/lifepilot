@@ -1,24 +1,53 @@
 import type { AssistantResponse } from './assistant-schema';
 import type { TaskInput } from '@/features/tasks/task-model';
 import type { ReminderInput } from '@/features/reminders/reminder-model';
-export type TaskDraft = { title: string | null; dueAt: string | null; dayPreference: 'today' | 'tomorrow' | 'next_week' | 'next_weekend' | 'weekday' | null; weekday: number | null; time: { kind: 'exact' | 'morning' | 'missing'; hour?: number; minute?: number }; reminderRequested: boolean; recurrence: 'once' | 'daily' | 'weekly' | 'monthly'; provenance: 'provided' | 'suggested' | 'missing'; informational?: boolean };
+export type TaskDraft = { title: string | null; dueAt: string | null; dayPreference: 'today' | 'tomorrow' | 'next_week' | 'next_weekend' | 'weekday' | null; weekday: number | null; time: { kind: 'exact' | 'morning' | 'missing'; hour?: number; minute?: number }; reminderRequested: boolean; recurrence: 'once' | 'daily' | 'weekly' | 'monthly' | 'weekdays'; weekdays?: number[]; reminderCustomAt?: string | null; provenance: 'provided' | 'suggested' | 'missing'; informational?: boolean; error?: string };
 const weekdays: Record<string, number> = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
 
 export function resolveTaskDraft(message: string, previous: TaskDraft | null, now = new Date()): { draft: TaskDraft | null; response: AssistantResponse } | null {
   const text = message.trim();
-  const newIntention = /(?:remind(?:\s+me)?|(?:i\s+)?(?:have to|need to)\b)/i.test(text);
-  const base: TaskDraft = newIntention || !previous ? emptyDraft() : { ...previous };
+  const newIntention = /(?:remind(?:\s+me)?|(?:i\s+)?(?:have to|need to)\b|\bevery\b)/i.test(text);
+  const separateReminder = [...text.matchAll(/remind\s+me\s+(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/ig)].at(-1);
+  const base: TaskDraft = newIntention || !previous ? emptyDraft() : { ...previous, error: undefined };
+  const recurrence = /every\s+weekend/i.test(text) ? { kind: 'weekdays' as const, days: [0, 6] } : /every\s+(?:weekday|weekdays)/i.test(text) ? { kind: 'weekdays' as const, days: [1, 2, 3, 4, 5] } : null;
+  const relative = text.match(/\bin\s+(\d+)\s+(minute|minutes|min|mins|hour|hours)\b/i);
+  if (relative) {
+    const date = new Date(now.getTime() + Number(relative[1]) * (relative[2].toLowerCase().startsWith('hour') ? 3600000 : 60000));
+    base.dueAt = date.toISOString(); base.dayPreference = null; base.weekday = null;
+    base.time = { kind: 'exact', hour: date.getHours(), minute: date.getMinutes() };
+    base.provenance = 'provided';
+  }
+  if (/every\s+(?:two|2|second|other)\s+weeks?|fortnight/i.test(text)) base.error = 'Every two weeks is not supported yet. Choose every week, every month, or a one-time reminder.';
+  const monthlyDay = text.match(/every\s+month\s+(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?/i);
+  if (monthlyDay) {
+    const day = Number(monthlyDay[1]);
+    if (day < 1 || day > 31) base.error = 'Choose a valid day of the month.';
+    else { const date = new Date(now.getFullYear(), now.getMonth(), day, now.getHours(), now.getMinutes()); if (date <= now) date.setMonth(date.getMonth() + 1); base.dueAt = date.toISOString(); base.recurrence = 'monthly'; }
+  }
+  if (separateReminder) {
+    const reminderTime = parseExactTime(separateReminder[0]);
+    if (reminderTime?.kind === 'exact') {
+      const date = new Date(now);
+      if (separateReminder[1].toLowerCase() === 'tomorrow') date.setDate(date.getDate() + 1);
+      else if (separateReminder[1].toLowerCase() !== 'today') date.setDate(date.getDate() + ((weekdays[separateReminder[1].toLowerCase()] - date.getDay() + 7) % 7 || 7));
+      date.setHours(reminderTime.hour ?? 0, reminderTime.minute ?? 0, 0, 0);
+      base.reminderCustomAt = date.toISOString();
+      base.dueAt = null;
+    }
+  }
+  if (recurrence) { base.recurrence = recurrence.kind; base.weekdays = recurrence.days; }
+  else if (newIntention) base.recurrence = /every\s+(?:day|morning)|\bdaily\b/i.test(text) ? 'daily' : /every\s+(?:week|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)|\bweekly\b/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
   if (newIntention) {
-    const candidateTitle = extractTitle(text);
+    const candidateTitle = extractTitle(separateReminder ? text.replace(separateReminder[0], '') : text);
     const continuation = previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text);
     base.title = continuation ? previous.title : candidateTitle;
     base.reminderRequested = /remind(?:\s+me)?/i.test(text) || (!/\b(no reminder|without reminder)\b/i.test(text) && (base.dayPreference !== null || base.time.kind !== 'missing' || !/^(?:i\s+)?(?:need to|have to)\b/i.test(text)));
     if (continuation) base.reminderRequested = previous!.reminderRequested;
+    if (recurrence) { base.recurrence = recurrence.kind; base.weekdays = recurrence.days; }
     base.informational = /^(?:save|note|idea)\b/i.test(text);
     if (newIntention && previous?.dayPreference && !/\b(tomorrow|today|tonight|next week|next weekend)\b/i.test(text)) base.dayPreference = previous.dayPreference;
     if (newIntention && previous?.title && /^(?:i\s+)?(?:need to|have to)\s+(?:renew|update|change|finish)\b/i.test(text)) base.time = previous.time;
     if (base.informational) base.reminderRequested = false;
-    base.recurrence = /every\s+(?:day|morning|weekday)|\bdaily\b/i.test(text) ? 'daily' : /every\s+(?:week|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)|\bweekly\b/i.test(text) ? 'weekly' : /every\s+month/i.test(text) ? 'monthly' : 'once';
   } else if (!previous) return null;
   if (/^cancel\b/i.test(text)) return { draft: null, response: { type: 'answer', message: 'Draft cancelled. No task was created.' } };
   if (newIntention || previous) {
@@ -27,40 +56,58 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
     else if (/next week/i.test(text)) base.dayPreference = 'next_week';
     else if (/tomorrow|tom|tmrw/i.test(text)) base.dayPreference = 'tomorrow';
     else if (/today/i.test(text)) base.dayPreference = 'today';
+    if (relative) { base.dayPreference = null; base.weekday = null; }
+    if (base.recurrence !== 'once' && !base.dayPreference) base.dayPreference = base.dueAt ? null : 'today';
   }
-  const weekday = Object.entries(weekdays).find(([name]) => new RegExp(`\\b(?:coming\\s+)?${name}\\b`, 'i').test(text));
+  const recurringWeekday = Object.entries(weekdays).find(([name]) => new RegExp(`\\bevery\\s+${name}\\b`, 'i').test(text));
+  if (recurringWeekday) { base.dayPreference = 'weekday'; base.weekday = recurringWeekday[1]; }
+  const weekday = Object.entries(weekdays).find(([name]) => new RegExp(`\\b(?:by\\s+|on\\s+|coming\\s+)${name}\\b`, 'i').test(text));
   if (weekday) { base.dayPreference = 'weekday'; base.weekday = weekday[1]; }
-  const timing = parseExactTime(text);
+  const timing = relative ? base.time : parseExactTime(text);
   if (timing) { base.time = timing; base.provenance = 'provided'; }
   else if (/morning/i.test(text) && base.time.kind === 'missing') base.time = { kind: 'morning' };
+  if (base.error) return { draft: base, response: { type: 'clarification', message: base.error } };
+  const invalidTime = text.match(/\bat\s+(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)?\b/i);
+  if (invalidTime && (Number(invalidTime[1]) > (invalidTime[3] ? 12 : 23) || Number(invalidTime[2] ?? 0) > 59)) return { draft: base, response: { type: 'clarification', message: 'Choose a valid time.' } };
   if (!base.title) return { draft: base, response: { type: 'clarification', message: 'What is the task?' } };
   if (!base.dayPreference && !base.dueAt) {
+    if (relative) return { draft: null, response: proposal(base, now) };
     if (base.reminderRequested && base.time.kind === 'missing') return { draft: base, response: { type: 'clarification', message: `When should I remind you about ${base.title}?` } };
     if (base.time.kind === 'exact') {
+      // Time-only requests mean today if that time is still ahead; past times require a date in the draft card.
       const candidate = new Date(now);
       candidate.setHours(base.time.hour ?? 0, base.time.minute ?? 0, 0, 0);
-      if (candidate <= now) return { draft: base, response: { type: 'clarification', message: `${base.title} at ${base.time.hour}:${String(base.time.minute ?? 0).padStart(2, '0')} has already passed today. Did you mean tomorrow?` } };
+      if (candidate <= now && base.recurrence === 'once') return { draft: base, response: { type: 'clarification', message: `${base.title} at ${base.time.hour}:${String(base.time.minute ?? 0).padStart(2, '0')} has already passed today. Did you mean tomorrow?` } };
       base.dayPreference = 'today';
     } else {
       if (base.reminderRequested) return { draft: base, response: { type: 'clarification', message: `When should I remind you about ${base.title}?` } };
-      return { draft: null, response: proposal(base, now) };
+      return { draft: null, response: proposal({ ...base, reminderRequested: false }, now) };
     }
   }
   if (base.dayPreference === 'next_week' && base.weekday === null && newIntention && !/next week/i.test(text)) return { draft: base, response: { type: 'clarification', message: 'Which day next week should I use?' } };
   if (base.dayPreference === 'next_week' && base.weekday === null && base.time.kind === 'exact' && newIntention && /next week/i.test(text)) return { draft: base, response: { type: 'clarification', message: 'Which day next week should I use?' } };
   if ((base.dayPreference === 'weekday' && base.weekday === null) || (base.dayPreference === 'next_week' && base.weekday === null)) return { draft: base, response: { type: 'clarification', message: 'Which day next week should I use?' } };
-  if (base.time.kind === 'missing' && base.dayPreference !== 'next_week' && base.dayPreference !== 'next_weekend') return { draft: base, response: { type: 'clarification', message: `What time should I use for ${base.title}?` } };
+  if (base.dayPreference === 'next_weekend') return { draft: base, response: { type: 'clarification', message: 'Choose Saturday or Sunday and an exact time.' } };
+  if (base.time.kind === 'missing' || base.time.kind === 'morning' || (base.dayPreference === 'next_week' && base.time.kind !== 'exact')) return { draft: base, response: { type: 'clarification', message: `Choose an exact date and time for ${base.title}.` } };
   return { draft: null, response: proposal(base, now) };
 }
 
 export function proposal(draft: TaskDraft, now: Date): AssistantResponse {
   const date = draft.dueAt ? new Date(draft.dueAt) : draft.dayPreference ? resolveDate(draft, now) : null;
   if (date && draft.time.kind === 'exact') date.setHours(draft.time.hour ?? 0, draft.time.minute ?? 0, 0, 0);
-  if (date && draft.time.kind !== 'exact') date.setHours(9, 0, 0, 0);
+  if (draft.time.kind !== 'exact' && (date || draft.reminderRequested)) return { type: 'clarification', message: `Choose an exact date and time for ${draft.title}.` };
+  if (draft.error) return { type: 'clarification', message: draft.error };
+  if (date && date <= now && draft.recurrence === 'once') return { type: 'clarification', message: 'Choose a future date and time.' };
   const task: TaskInput = { title: draft.title!, description: null, category: null, priority: 'none', status: 'active', dueAt: date?.toISOString() ?? null, dueHasTime: !!date };
-  const reminder: ReminderInput | null = draft.reminderRequested || (date && date > now && !draft.informational) ? { offset: 'due', customAt: null, recurrence: draft.recurrence, weekdays: [] } : null;
+  const customReminder = draft.reminderCustomAt ? { offset: 'custom' as const, customAt: draft.reminderCustomAt, recurrence: draft.recurrence, weekdays: draft.weekdays ?? [] } : null;
+  const reminder: ReminderInput | null = customReminder ?? (draft.reminderRequested || (date && date > now && !draft.informational) ? { offset: 'due', customAt: null, recurrence: draft.recurrence, weekdays: draft.weekdays ?? [] } : null);
   return { type: 'proposal', message: `Task: ${draft.title}\n${date ? `${draft.provenance === 'provided' && draft.time.kind === 'exact' ? 'Due' : 'Suggested time'}: ${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Due: No due date'}\nReminder: ${reminder ? 'At due time' : 'No reminder'}\nRepeat: ${draft.recurrence === 'once' ? 'One time' : draft.recurrence}`, action: { type: 'create_task', task, reminder } };
 }
+export function draftFromTask(title: string, dueAt: string | null, recurrence: TaskDraft['recurrence'] = 'once', weekdays: number[] = [], reminderCustomAt: string | null = null): TaskDraft {
+  const date = dueAt ? new Date(dueAt) : null;
+  return { title, dueAt, dayPreference: null, weekday: null, time: date ? { kind: 'exact', hour: date.getHours(), minute: date.getMinutes() } : { kind: 'missing' }, reminderRequested: true, recurrence, weekdays, reminderCustomAt, provenance: date ? 'provided' : 'missing' };
+}
+export function draftDate(draft: TaskDraft, now = new Date()): Date | null { return draft.dueAt ? new Date(draft.dueAt) : draft.dayPreference ? resolveDate(draft, now) : null; }
 function resolveDate(draft: TaskDraft, now: Date): Date {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (draft.dayPreference === 'tomorrow') date.setDate(date.getDate() + 1);
@@ -93,11 +140,11 @@ function parseExactTime(text: string): TaskDraft['time'] | null {
   }
   return null;
 }
-function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: false, recurrence: 'once', provenance: 'missing' }; }
+function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: true, recurrence: 'once', provenance: 'missing' }; }
 function extractTitle(text: string): string | null {
   let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me(?:\s+(?:morning|afternoon|evening))?$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
-  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
-  title = title.replace(/\bat\s+(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|noon|midday|midnight)/ig, '').replace(/\bevery\s+(?:day|morning|weekday|week|month|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '');
-  return title ? title.charAt(0).toUpperCase() + title.slice(1) : null;
+  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(?:every\s+)?(?:today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\b(?:every\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
+  title = title.replace(/\bat\s+(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|noon|midday|midnight)/ig, '').replace(/\bevery\s+(?:day|morning|weekday|weekdays?|weekend|two\s+weeks|2\s+weeks|month(?:\s+(?:on\s+)?(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)?|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\bin\s+\d+\s+(?:minutes?|mins?|hours?)\b/ig, '').replace(/,?\s*remind me\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)/ig, '').replace(/\s+by\s*$/i, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '').replace(/\s+by\s*$/i, '');
+  return title ? title.replace(/^to\s+/i, '').replace(/^./, (letter) => letter.toUpperCase()) : null;
 }
 

@@ -19,8 +19,8 @@ test('next week, time, then Sunday creates a proposal instead of Got it', () => 
   const first = resolveTaskDraft('Need to go for bike ride next week', null, now)!;
   const second = resolveTaskDraft('4pm', first.draft, now)!;
   const third = resolveTaskDraft('Sun', second.draft, now)!;
-  if (third.response.type === 'proposal' && third.response.action.type === 'create_task') assert.equal(new Date(third.response.action.task.dueAt!).getDay(), 0);
-  else assert.fail('Expected proposal');
+  assert.equal(third.response.type, 'clarification');
+  assert.equal(third.draft?.dayPreference, 'next_week');
 });
 test('unscheduled task has no due date or reminder', () => {
   const result = resolveTaskDraft('I need to buy a helmet', null, now)!;

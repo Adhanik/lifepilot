@@ -30,14 +30,18 @@ export function formatDueDate(task: Task): string {
   return `Due ${dateLabel} · ${timeLabel}`;
 }
 
-export function groupTasks(tasks: Task[]): { overdue: Task[]; today: Task[]; upcoming: Task[]; unscheduled: Task[]; completed: Task[] } {
+export function groupTasks(tasks: Task[], reminders: Record<string, { recurrence: string; nextAt: string | null }> = {}): { overdue: Task[]; today: Task[]; upcoming: Task[]; unscheduled: Task[]; completed: Task[] } {
   const groups = { overdue: [] as Task[], today: [] as Task[], upcoming: [] as Task[], unscheduled: [] as Task[], completed: [] as Task[] };
   tasks.forEach((task) => {
     if (task.status === 'completed') groups.completed.push(task);
-    else if (isOverdue(task)) groups.overdue.push(task);
-    else if (isDueToday(task)) groups.today.push(task);
-    else if (task.dueAt) groups.upcoming.push(task);
-    else groups.unscheduled.push(task);
+    else {
+      const reminder = reminders[task.id];
+      const display = reminder?.recurrence !== 'once' && reminder?.nextAt ? { ...task, dueAt: reminder.nextAt } : task;
+      if (isOverdue(display)) groups.overdue.push(display);
+      else if (isDueToday(display)) groups.today.push(display);
+      else if (display.dueAt) groups.upcoming.push(display);
+      else groups.unscheduled.push(display);
+    }
   });
   return groups;
 }

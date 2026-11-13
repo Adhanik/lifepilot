@@ -4,10 +4,11 @@ import type { ReminderInput } from '@/features/reminders/reminder-model';
 
 type Services = {
   tasks: Task[];
-  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null, taskId?: string) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
+  createdTaskId?: string;
   claim: () => Promise<boolean>;
 };
 export async function executeConfirmedAction(action: AssistantAction, services: Services): Promise<{ executed: boolean; reminderScheduled: boolean | null; taskId?: string }> {
@@ -15,8 +16,8 @@ export async function executeConfirmedAction(action: AssistantAction, services: 
   if (!await services.claim()) return { executed: false, reminderScheduled: null };
   let reminderScheduled: boolean | null = null;
   let taskId: string | undefined;
-  if (action.type === 'create_task') { const result = await services.saveTask(action.task, action.linkedTaskId, action.reminder); reminderScheduled = result.reminderScheduled; taskId = result.taskId; }
-  if (action.type === 'update_task') await services.saveTask(action.task, action.taskId, action.reminder);
+  if (action.type === 'create_task') { const result = await services.saveTask(action.task, action.linkedTaskId, action.reminder, services.createdTaskId); reminderScheduled = result.reminderScheduled; taskId = result.taskId; }
+  if (action.type === 'update_task') { await services.saveTask(action.task, action.taskId, action.reminder); taskId = action.taskId; }
   if (action.type === 'set_status') await services.changeStatus(action.taskId, action.status);
   if (action.type === 'delete_task') await services.removeTask(action.taskId);
   if (action.type === 'snooze') await services.snooze(action.taskId, action.option);

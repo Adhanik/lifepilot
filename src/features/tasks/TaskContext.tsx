@@ -5,7 +5,8 @@ import { createTask, deleteTask, getTask, listTasks, setTaskStatus, updateTask }
 import { Task, TaskInput, TaskStatus } from './task-model';
 import { prepareTaskInput } from './task-utils';
 import { getReminder, listReminders, saveReminder, history } from '@/features/reminders/reminder-repository';
-import { cancelReminder, reconcileReminders, scheduleReminder, snoozeReminder } from '@/features/reminders/notification-service';
+import { cancelReminder, reconcileReminders, scheduleReminder, snoozeReminder, verifyScheduledNotification } from '@/features/reminders/notification-service';
+import { settleNativeNotification } from '@/features/reminders/native-notification-timeout';
 import type { Reminder, ReminderInput } from '@/features/reminders/reminder-model';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
@@ -14,7 +15,7 @@ type TaskContextValue = {
   tasks: Task[];
   error: string | null;
   reminders: Record<string, Reminder>;
-  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
+  saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null, newTaskId?: string) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
@@ -82,7 +83,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
         else if (action === 'snooze1h') await snooze(taskId, '1h');
         else if (action === 'snoozeTomorrow') await snooze(taskId, 'tomorrow');
         else {
-          if (reminder && task) await scheduleReminder(db, reminder, task, new Date(), true);
+          if (reminder && reminder.recurrence !== 'once' && task && task.status !== 'completed') await scheduleReminder(db, reminder, task, new Date(), true);
           router.push(`/tasks/${taskId}`);
         }
         await refresh();
@@ -94,19 +95,27 @@ export function TaskProvider({ children }: PropsWithChildren) {
       const taskId = event.request.content.data?.taskId;
       if (typeof taskId !== 'string') return;
       void getReminder(db, taskId).then(async (reminder) => {
-        if (!reminder) return;
+        if (!reminder) { await reconcileReminders(db, await listTasks(db)); await refresh(); return; }
         const task = (await listTasks(db)).find((item) => item.id === taskId);
-        if (task) await scheduleReminder(db, reminder, task);
+        if (task && reminder.recurrence !== 'once' && task.status !== 'completed') await scheduleReminder(db, reminder, task);
+        else if (task?.status === 'completed') await cancelReminder(db, reminder);
         await refresh();
       });
     });
     return () => { response.remove(); received.remove(); };
   }, [db]);
 
-  const saveTask = useCallback(async (input: TaskInput, id?: string, reminderInput?: ReminderInput | null) => {
+  const saveTask = useCallback(async (input: TaskInput, id?: string, reminderInput?: ReminderInput | null, newTaskId?: string) => {
     const cleanInput = prepareTaskInput(input);
     const timestamp = new Date().toISOString();
-    const taskId = id ?? createTaskId();
+    const taskId = id ?? newTaskId ?? createTaskId();
+    const existing = await getTask(db, taskId);
+    if (id && !existing) throw new Error('This task no longer exists. No changes were made.');
+    if (!id && existing) {
+      const refreshed = await refresh();
+      if (!refreshed.some((task) => task.id === taskId)) throw new Error('The saved task did not appear in the refreshed task list.');
+      return { taskId: existing.id, reminderScheduled: await verifyScheduledNotification(await getReminder(db, taskId)) };
+    }
     const oldReminder = await getReminder(db, taskId);
     if (id) await updateTask(db, id, cleanInput, timestamp);
     else await createTask(db, taskId, cleanInput, timestamp);
@@ -118,7 +127,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
         try { await scheduleReminder(db, reminder, { ...cleanInput, id: taskId } as Task); }
         catch { reminderScheduled = false; }
         const saved = await getReminder(db, taskId);
-        reminderScheduled = Boolean(saved?.notificationId && saved.status === 'scheduled');
+        try { reminderScheduled = await settleNativeNotification(verifyScheduledNotification(saved), false); } catch { reminderScheduled = false; }
       }
     }
     const persisted = await getTask(db, taskId);
@@ -126,7 +135,7 @@ export function TaskProvider({ children }: PropsWithChildren) {
     const refreshed = await refresh();
     if (!refreshed.some((task) => task.id === taskId)) throw new Error('The saved task did not appear in the refreshed task list.');
     return { taskId, reminderScheduled };
-  }, [db, refresh]);
+  }, [db, reminders, refresh]);
 
   const changeStatus = useCallback(async (id: string, status: TaskStatus) => {
     const reminder = await getReminder(db, id);

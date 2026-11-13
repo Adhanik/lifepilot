@@ -5,30 +5,33 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { router, useFocusEffect } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
-import { listTasks } from '@/features/tasks/task-repository';
+import { getTask, listTasks } from '@/features/tasks/task-repository';
 import { duplicateRequiringConfirmation } from './duplicate-detection';
+import { undoCreatedTask } from './undo';
 import { executeConfirmedAction } from './action-executor';
 import { parseStructuredIntention } from './intent-parser';
 import { intentProposal } from './intent-model';
-import { resolveReminderIntent } from './pending-intent';
 import { resolveTaskDraft, TaskDraft } from './task-draft';
+import { DraftValue, ReminderDraftCard } from './ReminderDraftCard';
+import { DraftOperations } from './draft-operation';
 import { handleAssistantMessage } from './assistant-flow';
-import { getTaskDraft, saveTaskDraft } from './conversation-repository';
-import { savePendingIntent, getPendingIntent } from './conversation-repository';
+import { getTaskDraft, saveTaskDraft, savePendingIntent } from './conversation-repository';
 import { requestAssistant } from './assistant-client';
 import { AssistantAction } from './assistant-schema';
-import { addMessage, clearConversations, getConversation, Message, setMessageStatus, claimMessage } from './conversation-repository';
+import { addMessage, clearConversations, getConversation, Message, setMessageStatus, claimMessage, saveDraftProposal, completeMessage } from './conversation-repository';
 import { Button, Card } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
 const prompts = ['Remind me to pay my electricity bill tomorrow at 3 PM.', 'What tasks do I have today?', 'Show my overdue tasks.', 'What should I focus on today?'];
 export default function AssistantScreen() {
   const db = useSQLiteContext();
   const { tasks, reminders, saveTask, changeStatus, removeTask, snooze } = useTasks();
+
   const [conversationId, setConversationId] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [retryMessageId, setRetryMessageId] = useState<number | null>(null);
   const [pendingIntent, setPendingIntent] = useState<TaskDraft | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -42,11 +45,21 @@ export default function AssistantScreen() {
     const resolution = handleAssistantMessage(text, pendingIntent, tasks, reminders);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
+      if (resolution.draft && resolution.response.type === 'clarification') {
+        const messageId = await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, draft: resolution.draft, status: 'pending' });
+        const proposalId = `p-${Date.now()}-${messageId}`;
+        await db.runAsync('UPDATE messages SET proposal_id = ?, task_id = ? WHERE id = ?', proposalId, `task-${messageId}`, messageId);
+        await saveTaskDraft(db, conversationId, resolution.draft); setPendingIntent(resolution.draft);
+        setMessages((await getConversation(db, conversationId)).messages); setInput(''); return;
+      }
       const action = resolution.response.type === 'proposal' ? resolution.response.action : undefined;
-      const messageId = await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: action ? 'pending' : 'complete', action });
-      if (action) await db.runAsync('UPDATE messages SET proposal_id = ? WHERE id = ?', `p-${Date.now()}-${messageId}`, messageId);
+      const automatic = action?.type === 'create_task' && !!action.task.dueAt && !!action.reminder && resolution.draft === null;
+      const messageId = await addMessage(db, conversationId, { role: 'assistant', content: resolution.response.message, status: action && !automatic ? 'pending' : 'complete', action });
+      if (action) await db.runAsync('UPDATE messages SET proposal_id = ?, task_id = ? WHERE id = ?', `p-${Date.now()}-${messageId}`, action.type === 'create_task' ? `task-${messageId}` : null, messageId);
       await saveTaskDraft(db, conversationId, resolution.draft); setPendingIntent(resolution.draft);
-      setMessages((await getConversation(db, conversationId)).messages); setInput(''); return;
+      setMessages((await getConversation(db, conversationId)).messages); setInput('');
+      if (automatic) { const message = (await getConversation(db, conversationId)).messages.find((item) => item.id === messageId); if (message) await persistConfirmed(message); }
+      return;
     }
     setLoading(true); setInput('');
     const controller = new AbortController(); request.current = controller;
@@ -65,53 +78,101 @@ export default function AssistantScreen() {
     if (action.type !== 'create_task' && !tasks.some((task) => task.id === action.taskId)) { Alert.alert('Task not found', 'This task changed since the proposal. No changes were made.'); return; }
     await persistConfirmed(message);
   }
-  async function persistConfirmed(message: Message, allowDuplicate = false) {
+  const [operations, setOperations] = useState<ReadonlySet<number>>(new Set());
+  const operationGuard = useRef(new DraftOperations());
+  const undoing = useRef(new Set<number>());
+  async function persistConfirmed(message: Message, allowDuplicate = false, saveDraft = false) {
     const action = message.action;
-    if (!action) return;
-    if (action.type === 'create_task' && !action.linkedTaskId) {
+    if (!action || !operationGuard.current.claim(message.id)) return;
+    setOperations((current) => new Set(current).add(message.id));
+    setRetryMessageId(null);
+    try {
+    if (saveDraft && message.taskId) await saveDraftProposal(db, message.id, action, message.taskId);
+    if (action.type === 'create_task' && !action.linkedTaskId && !(await getTask(db, message.taskId ?? ''))) {
       const duplicate = duplicateRequiringConfirmation(await listTasks(db), action.task, allowDuplicate);
       if (duplicate && !allowDuplicate) {
+        await db.runAsync(`UPDATE messages SET status = 'pending' WHERE id = ? AND status = 'complete'`, message.id);
+        setMessages((await getConversation(db, conversationId)).messages);
         const date = duplicate.task.dueAt ? new Date(duplicate.task.dueAt).toLocaleString() : 'no deadline';
         Alert.alert(duplicate.kind === 'strong' ? 'This task may already exist' : 'A similar task exists on this date', `Existing: “${duplicate.task.title}” — ${date}.`, [
+        { text: 'Cancel new request', style: 'cancel', onPress: () => { void setMessageStatus(db, message.id, 'cancelled').then(() => getConversation(db, conversationId)).then((next) => setMessages(next.messages)); } },
           { text: 'Review / update existing', onPress: () => router.push(`/tasks/${duplicate.task.id}`) },
           { text: 'Create separate task anyway', onPress: () => void persistConfirmed(message, true) },
-          { text: 'Cancel', style: 'cancel' },
+          { text: 'Cancel', style: 'cancel', onPress: () => { void setMessageStatus(db, message.id, 'cancelled').then(() => getConversation(db, conversationId)).then((next) => setMessages(next.messages)); } },
         ]);
         return;
       }
     }
     await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
-    const outcome = await executeConfirmedAction(action, { tasks, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
-      if (message.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', message.taskId, message.id);
-      if (outcome.reminderScheduled === false) await addMessage(db, conversationId, { role: 'assistant', content: 'Task saved, but its notification could not be scheduled. Open the task to review permission or scheduling status. The task was not duplicated.', status: 'complete' });
-      if (outcome.taskId) await db.runAsync('UPDATE messages SET task_id = ? WHERE id = ?', outcome.taskId, message.id);
+    const outcome = await executeConfirmedAction(action, { tasks: await listTasks(db), createdTaskId: message.taskId, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+      const savedTaskId = outcome.taskId ?? (action.type === 'create_task' ? message.taskId : action.taskId);
+      if (savedTaskId) await completeMessage(db, message.id, savedTaskId);
       setMessages((await getConversation(db, conversationId)).messages);
+    } catch (failure) {
+      if (message.taskId && await getTask(db, message.taskId)) {
+        await completeMessage(db, message.id, message.taskId);
+      } else {
+        await db.runAsync(`UPDATE messages SET status = 'pending' WHERE id = ? AND status IN ('pending', 'complete')`, message.id);
+      }
+      setError(failure instanceof Error ? failure.message : 'The action could not be saved. Try again.');
+      setRetryMessageId(message.id);
+      setMessages((await getConversation(db, conversationId)).messages);
+    } finally { operationGuard.current.release(message.id); setOperations((current) => { const next = new Set(current); next.delete(message.id); return next; }); }
+  }
+  async function undoCreated(message: Message) {
+    if (!message.taskId || undoing.current.has(message.id)) return;
+    undoing.current.add(message.id);
+    try {
+      await undoCreatedTask(db, message.taskId, removeTask);
+      await db.runAsync(`UPDATE messages SET status = 'cancelled', undone = 1 WHERE id = ?`, message.id);
+      setMessages((await getConversation(db, conversationId)).messages);
+    } catch { setError('Undo could not be completed. The saved task is still available to review.'); }
+    finally { undoing.current.delete(message.id); }
   }
   function edit(message: Message) {
     const action = message.action;
     if (!action) return;
-    if (message.taskId) { router.push(`/tasks/${message.taskId}`); return; }
-    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '', proposalId: message.proposalId ?? String(message.id), linkedTaskId: message.taskId ?? '' } });
+    if (message.taskId && message.status === 'executed') { router.push(`/tasks/${message.taskId}`); return; }
+    if (action.type === 'create_task') router.push({ pathname: '/tasks/new', params: { task: JSON.stringify(action.task), reminder: action.reminder ? JSON.stringify(action.reminder) : '', proposalId: message.proposalId ?? String(message.id) } });
     else router.push(`/tasks/${action.taskId}`);
+  }
+  async function confirmDraft(message: Message, value: DraftValue) {
+    const updated = { ...message, action: { type: 'create_task' as const, task: value.task, reminder: value.reminder }, taskId: message.taskId ?? `task-${message.id}` };
+    await persistConfirmed(updated, false, true);
+  }
+  async function cancelDraft(message: Message) {
+    await db.runAsync("UPDATE messages SET status = 'cancelled', draft_json = NULL WHERE id = ? AND status = 'pending'", message.id);
+    await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
+    setMessages((await getConversation(db, conversationId)).messages);
   }
 
   return <SafeAreaView style={styles.safeArea}><KeyboardAvoidingView style={styles.safeArea} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
-    <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>
-    {pendingIntent ? <Card style={styles.pending}><Text style={typography.bodySmall}>Finishing reminder: {pendingIntent.title ?? 'Choose a task'}</Text><Pressable accessibilityRole="button" onPress={() => { void savePendingIntent(db, conversationId, null); setPendingIntent(null); }}><Text style={styles.dismissText}>Cancel pending reminder</Text></Pressable></Card> : null}
+    <View style={styles.header}><View><Text style={typography.label}>YOUR PERSONAL COPILOT</Text><Text style={typography.title}>Assistant</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Start new conversation" onPress={() => Alert.alert('Start a new conversation?', 'This clears the locally stored conversation from this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'New conversation', onPress: () => void clearConversations(db).then(() => getConversation(db)).then((next) => { setConversationId(next.id); setMessages([]); setPendingIntent(null); }) }])}><Ionicons name="create-outline" size={25} color={colors.primary} /></Pressable></View>
+    {pendingIntent && !messages.some((message) => message.status === 'pending' && message.draft) ? <Card style={styles.pending}><Text style={typography.bodySmall}>Incomplete reminder: {pendingIntent.title ?? 'Choose a task'}</Text></Card> : null}
     <ScrollView ref={scroll} contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
       {!messages.length ? <><Card muted style={styles.intro}><Ionicons name="sparkles" size={26} color={colors.primary} /><Text style={typography.subheading}>How can I help?</Text><Text style={typography.bodySmall}>Ask about your tasks or describe a change. You’ll review every action before it happens.</Text></Card>{prompts.map((prompt) => <Pressable key={prompt} onPress={() => setInput(prompt)} style={styles.prompt}><Text style={styles.promptText}>{prompt}</Text></Pressable>)}</> : null}
       {messages.map((message) => <View key={message.id} style={[styles.bubble, message.role === 'user' ? styles.user : styles.assistant]}>
-        <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text>
-        {message.action && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message)} /><Button label="Cancel" variant="secondary" onPress={() => { void setMessageStatus(db, message.id, 'cancelled').then(() => savePendingIntent(db, conversationId, null)).then(() => getConversation(db, conversationId)).then((next) => { setPendingIntent(null); setMessages(next.messages); }); }} /></View> : null}
-        {message.status === 'executed' ? <Text style={styles.status}>✓ Task created</Text> : null}{message.status === 'cancelled' ? <Text style={styles.status}>Cancelled — no changes made</Text> : null}
+        {message.status !== 'executed' && !(message.draft && message.status === 'pending') ? <Text style={[styles.messageText, message.role === 'user' && styles.userText]}>{message.content}</Text> : null}
+        {message.draft && message.status === 'pending' ? <ReminderDraftCard draft={message.draft} busy={operations.has(message.id)} onConfirm={(value) => void confirmDraft(message, value)} onCancel={() => void cancelDraft(message)} /> : null}
+        {message.action && !message.draft && message.status === 'pending' ? <View style={styles.actions}><Button label="Confirm" onPress={() => void confirm(message)} /><Button label="Edit" variant="secondary" onPress={() => edit(message)} /><Button label="Cancel" variant="secondary" onPress={() => { void setMessageStatus(db, message.id, 'cancelled').then(() => savePendingIntent(db, conversationId, null)).then(() => getConversation(db, conversationId)).then((next) => { setPendingIntent(null); setMessages(next.messages); }); }} /></View> : null}
+        {message.status === 'executed' ? <SavedActionCard message={message} tasks={tasks} reminders={reminders} onEdit={() => router.push(`/tasks/${message.taskId}`)} onOpen={() => router.push(`/tasks/${message.taskId}`)} onUndo={() => void undoCreated(message)} undoing={undoing.current.has(message.id)} /> : null}{message.status === 'cancelled' ? <Text style={styles.status}>{message.undone ? 'Creation undone' : 'Cancelled — no changes made'}</Text> : null}
       </View>)}
       {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={typography.bodySmall}>Thinking carefully…</Text></View> : null}
-      {error ? <Card style={styles.error}><Text style={styles.errorText}>{error}</Text><Button label="Retry" variant="secondary" onPress={() => void send(messages.filter((item) => item.role === 'user').at(-1)?.content ?? '')} /></Card> : null}
+      {error ? <Card style={styles.error}><Text style={styles.errorText}>{error}</Text><Button label="Retry" variant="secondary" onPress={() => { const message = messages.find((item) => item.id === retryMessageId); if (message) void persistConfirmed(message); else void send(messages.filter((item) => item.role === 'user').at(-1)?.content ?? '', true); }} /></Card> : null}
     </ScrollView>
     <View style={styles.composerTools}>{keyboardVisible ? <Pressable accessibilityRole="button" accessibilityLabel="Dismiss keyboard" onPress={() => Keyboard.dismiss()} style={styles.dismiss}><Ionicons name="chevron-down" size={18} color={colors.primary} /><Text style={styles.dismissText}>Dismiss keyboard</Text></Pressable> : null}{loading ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel AI request" onPress={() => request.current?.abort()}><Text style={styles.dismissText}>Cancel request</Text></Pressable> : null}</View>
-    <View style={styles.inputRow}><TextInput value={input} onChangeText={setInput} placeholder="Ask about your tasks…" placeholderTextColor={colors.textTertiary} multiline style={styles.input} maxLength={4000} /><Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || loading} onPress={() => void send()} style={[styles.send, (!input.trim() || loading) && styles.disabled]}><Ionicons name="arrow-up" size={22} color={colors.white} /></Pressable></View>
+    <View style={styles.inputRow}><TextInput testID="assistant-input" value={input} onChangeText={setInput} placeholder="Ask about your tasks…" placeholderTextColor={colors.textTertiary} multiline style={styles.input} maxLength={4000} /><Pressable accessibilityRole="button" testID="assistant-send" accessibilityLabel="Send message" disabled={!input.trim() || loading} onPress={() => void send()} style={[styles.send, (!input.trim() || loading) && styles.disabled]}><Ionicons name="arrow-up" size={22} color={colors.white} /></Pressable></View>
     <Text style={styles.privacy}>AI requires your local gateway and connectivity. Relevant tasks are shared with its configured provider; provider keys are never stored in the app.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
+}
+function SavedActionCard({ message, tasks, reminders, onEdit, onOpen, onUndo, undoing }: { message: Message; tasks: import('@/features/tasks/task-model').Task[]; reminders: Record<string, import('@/features/reminders/reminder-model').Reminder>; onEdit: () => void; onOpen: () => void; onUndo: () => void; undoing: boolean }) {
+  const task = tasks.find((item) => item.id === message.taskId);
+  const reminder = message.taskId ? reminders[message.taskId] : undefined;
+  if (!task) return <Text style={styles.status}>Action completed</Text>;
+  const created = message.action?.type === 'create_task';
+  const creationAction = message.action?.type === 'create_task' ? message.action : undefined;
+  const notification = reminder?.notificationId && reminder.status === 'scheduled' ? 'Scheduled and verified on this device' : creationAction?.reminder ? 'Not scheduled — open the task to review notification access' : 'No notification';
+  return <View style={styles.actions}><Text style={typography.subheading}>{created ? 'Reminder saved' : 'Task updated'}</Text><Text>Task: {task.title}</Text>{task.dueAt ? <Text>When: {new Date(task.dueAt).toLocaleString()}</Text> : null}{creationAction?.reminder ? <Text>Notification: {notification}</Text> : null}<Button label="Edit" onPress={onEdit} /><Button label="Open Task" variant="secondary" onPress={onOpen} />{created ? <Button label="Undo" variant="secondary" onPress={onUndo} disabled={undoing} /> : null}</View>;
 }
 const styles = StyleSheet.create({
   composerTools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg }, dismiss: { flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }, dismissText: { ...typography.bodySmall, color: colors.primary, fontWeight: '600' },

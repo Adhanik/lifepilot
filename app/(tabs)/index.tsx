@@ -8,8 +8,8 @@ import { groupTasks } from '@/features/tasks/task-utils';
 import { colors, radii, spacing, typography } from '@/theme';
 
 export default function HomeScreen() {
-  const { tasks, error } = useTasks();
-  const groups = groupTasks(tasks);
+  const { tasks, reminders, error } = useTasks();
+  const groups = groupTasks(tasks, reminders);
   const active = tasks.filter((task) => task.status !== 'completed');
   const focus = [...groups.overdue, ...groups.today];
   const nextUp = groups.unscheduled.slice(0, 3);
@@ -30,7 +30,8 @@ export default function HomeScreen() {
         <View style={styles.list}>{focus.map((task) => <TaskCard key={task.id} task={task} />)}</View>
         {!focus.length && !error ? <EmptyState title="You’re clear for today" description="Tasks due today will appear here. You can also capture something without a deadline." /> : null}
       </View>
-      <View style={styles.section}><SectionHeader title="Next up" />
+      <View style={styles.section}><SectionHeader title="Next up" detail={`${upcoming.length + nextUp.length} shown · Tasks shows all`} />
+        <Button label="See all upcoming" variant="secondary" onPress={() => router.push('/tasks')} />
         <View style={styles.list}>{[...upcoming, ...nextUp].map((task) => <TaskCard key={task.id} task={task} />)}</View>
         {!nextUp.length && !upcoming.length ? <Text style={typography.bodySmall}>No upcoming tasks yet.</Text> : null}
       </View>

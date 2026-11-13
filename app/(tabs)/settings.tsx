@@ -1,6 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, Text, View, Linking } from 'react-native';
 import { useEffect, useState } from 'react';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useTasks } from '@/features/tasks/TaskContext';
+import { reconcileReminders } from '@/features/reminders/notification-service';
 import { getNotificationPermission, notificationDiagnostics } from '@/features/reminders/notification-service';
 import { Badge, Button, Card, Screen } from '@/components/ui';
 import { colors, radii, spacing, typography } from '@/theme';
@@ -25,6 +28,8 @@ const sections = [
 export default function SettingsScreen() {
   const [diagnostics, setDiagnostics] = useState('');
   const [permission, setPermission] = useState('Checking…');
+  const db = useSQLiteContext();
+  const { tasks } = useTasks();
   useEffect(() => { void getNotificationPermission().then((result) => setPermission(result.granted ? 'Enabled' : 'Not enabled')); }, []);
   return (
     <Screen eyebrow="MAKE IT YOURS" title="Settings" description="LifePilot should fit your life, not the other way around.">
@@ -46,7 +51,7 @@ export default function SettingsScreen() {
         {permission !== 'Enabled' ? <Button label="Open iPhone Settings" variant="secondary" onPress={() => void Linking.openSettings()} /> : null}
       </Card>
 
-      {__DEV__ ? <Card style={styles.notificationCard}><Text style={typography.subheading}>Reminder diagnostics</Text><Text style={typography.caption}>Development only. Inspect native pending notifications and task IDs.</Text><Button label="Inspect pending reminders" variant="secondary" onPress={() => void notificationDiagnostics().then((items) => setDiagnostics(JSON.stringify(items, null, 2)))} />{diagnostics ? <Text selectable style={typography.caption}>{diagnostics}</Text> : null}</Card> : null}
+      {__DEV__ ? <Card style={styles.notificationCard}><Text style={typography.subheading}>Reminder diagnostics</Text><Text style={typography.caption}>Development only. Inspect pending and delivered identifiers, triggers, and persisted task state.</Text><Button label="Inspect all notifications" variant="secondary" onPress={() => void notificationDiagnostics(db).then((items) => setDiagnostics(JSON.stringify(items, null, 2)))} /><Button label="Reconcile LifePilot reminders" variant="secondary" onPress={() => void reconcileReminders(db, tasks).then(() => notificationDiagnostics(db)).then((items) => setDiagnostics(JSON.stringify(items, null, 2)))} />{diagnostics ? <Text selectable style={typography.caption}>{diagnostics}</Text> : null}</Card> : null}
 
       {sections.map((section) => (
         <View key={section.title} style={styles.section}>

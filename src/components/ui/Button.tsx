@@ -3,15 +3,17 @@ import { colors, radii, spacing, typography } from '@/theme';
 
 type ButtonProps = {
   label: string;
+  testID?: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'danger';
   disabled?: boolean;
   style?: ViewStyle;
 };
 
-export function Button({ label, onPress, variant = 'primary', disabled = false, style }: ButtonProps) {
+export function Button({ label, testID, onPress, variant = 'primary', disabled = false, style }: ButtonProps) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}

@@ -4,7 +4,11 @@ import { deterministicTaskAnswer } from './task-answers';
 import type { Task } from '@/features/tasks/task-model';
 import type { Reminder } from '@/features/reminders/reminder-model';
 
+import { resolveTaskEdit } from './task-edit';
+
 export function handleAssistantMessage(message: string, draft: TaskDraft | null, tasks: Task[], reminders: Record<string, Reminder>, now = new Date()): { draft: TaskDraft | null; response: AssistantResponse } | null {
+  const edit = resolveTaskEdit(message, tasks, reminders, now);
+  if (edit) return { draft: null, response: edit };
   let resolution = resolveTaskDraft(message, draft, now);
   if (!resolution && !draft && /\b(tomorrow|today|tonight|next week|next weekend|saturday|sunday|monday|tuesday|wednesday|thursday|friday|every|daily|weekly)\b/i.test(message)) {
     resolution = resolveTaskDraft(`I need to ${message}`, draft, now);
@@ -13,6 +17,10 @@ export function handleAssistantMessage(message: string, draft: TaskDraft | null,
   const answer = deterministicTaskAnswer(message, tasks, reminders, now);
   if (answer) return { draft: null, response: { type: 'answer', message: answer } };
   const short = message.trim();
+  if (!draft && (/\b(?:today|tomorrow|tonight|next week|next weekend|every|daily|weekly|monthly|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midday|midnight|in\s+\d+\s+(?:minutes?|hours?))\b/i.test(short) || /^(?:remind\b)/i.test(short))) {
+    const parsed = resolveTaskDraft(short.startsWith('Remind me in ') ? `I need to ${short.replace(/^Remind me\s+to\s+/i, '')}` : short, null, now);
+    if (parsed) return parsed;
+  }
   if (!draft && short.length > 1 && short.length <= 80 && !/[?]/.test(short) && !/^(what|show|list|when|which|why|how)\b/i.test(short)) {
     const parsed = resolveTaskDraft(`I need to ${short}`, null, now);
     if (parsed && parsed.draft?.title && (parsed.draft.dayPreference || parsed.draft.time.kind !== 'missing')) return parsed;

@@ -34,6 +34,7 @@ export default function TabLayout() {
           name={tab.name}
           options={{
             title: tab.title,
+            tabBarButtonTestID: `tab-${tab.name}`,
             tabBarIcon: ({ color, focused, size }) => (
               <Ionicons name={focused ? tab.activeIcon : tab.icon} color={String(color)} size={size} />
             ),
