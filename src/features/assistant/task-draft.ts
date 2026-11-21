@@ -10,14 +10,39 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
   const separateReminder = [...text.matchAll(/remind\s+me\s+(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/ig)].at(-1);
   const base: TaskDraft = newIntention || !previous ? emptyDraft() : { ...previous, error: undefined };
   const recurrence = /every\s+weekend/i.test(text) ? { kind: 'weekdays' as const, days: [0, 6] } : /every\s+(?:weekday|weekdays)/i.test(text) ? { kind: 'weekdays' as const, days: [1, 2, 3, 4, 5] } : null;
-  const relative = text.match(/\bin\s+(\d+)\s+(minute|minutes|min|mins|hour|hours)\b/i);
+  const relative = text.match(/\bin\s+(\d+)\s+(minute|minutes|min|mins|hour|hours|day|days|week|weeks|month|months)\b/i);
   if (relative) {
-    const date = new Date(now.getTime() + Number(relative[1]) * (relative[2].toLowerCase().startsWith('hour') ? 3600000 : 60000));
+    const amount = Number(relative[1]);
+    const unit = relative[2].toLowerCase();
+    let date: Date;
+    if (unit.startsWith('minute') || unit.startsWith('min')) {
+      date = new Date(now.getTime() + amount * 60000);
+      base.time = { kind: 'exact', hour: date.getHours(), minute: date.getMinutes() };
+      base.provenance = 'provided';
+    } else if (unit.startsWith('hour')) {
+      date = new Date(now.getTime() + amount * 3600000);
+      base.time = { kind: 'exact', hour: date.getHours(), minute: date.getMinutes() };
+      base.provenance = 'provided';
+    } else if (unit.startsWith('day')) {
+      date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + amount);
+      base.time = { kind: 'missing' };
+      base.provenance = 'suggested';
+    } else if (unit.startsWith('week')) {
+      date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + amount * 7);
+      base.time = { kind: 'missing' };
+      base.provenance = 'suggested';
+    } else {
+      // months
+      date = new Date(now.getFullYear(), now.getMonth() + amount, now.getDate());
+      base.time = { kind: 'missing' };
+      base.provenance = 'suggested';
+    }
     base.dueAt = date.toISOString(); base.dayPreference = null; base.weekday = null;
-    base.time = { kind: 'exact', hour: date.getHours(), minute: date.getMinutes() };
-    base.provenance = 'provided';
   }
   if (/every\s+(?:two|2|second|other)\s+weeks?|fortnight/i.test(text)) base.error = 'Every two weeks is not supported yet. Choose every week, every month, or a one-time reminder.';
+  if (/\bevery\s+(?:other\s+day|2\s+days|two\s+days)\b/i.test(text)) base.error = 'Every other day is not supported yet. Choose daily, every week, or a one-time reminder.';
+  if (/\bbiweekly\b/i.test(text)) base.error = '"Biweekly" is ambiguous (twice a week or every two weeks). Choose weekly or every two weeks, then pick one-time or weekly.';
+  if (/\bevery\s+[3-9]\s+(?:days?|weeks?|months?)\b/i.test(text)) base.error = 'Custom intervals (every 3 or more days/weeks/months) are not supported yet. Choose daily, weekly, monthly, or a one-time reminder.';
   const monthlyDay = text.match(/every\s+month\s+(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?/i);
   if (monthlyDay) {
     const day = Number(monthlyDay[1]);
