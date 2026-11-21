@@ -35,8 +35,8 @@
     "ai:test-provider": "sh scripts/test-ai-provider.sh",
     "ai:gateway": "NODE_EXTRA_CA_CERTS=.local/system-root-certificates.pem node --env-file=backend/.env --import tsx backend/server.ts",
     "certificates:setup": "sh scripts/setup-certificates.sh",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web"
   },
   "private": true

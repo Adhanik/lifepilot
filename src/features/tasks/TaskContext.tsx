@@ -1,13 +1,16 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { createTask, deleteTask, getTask, listTasks, setTaskStatus, updateTask } from './task-repository';
 import { Task, TaskInput, TaskStatus } from './task-model';
-import { prepareTaskInput } from './task-utils';
+import { prepareTaskInput, reminderRequiresReschedule } from './task-utils';
 import { getReminder, listReminders, saveReminder, history } from '@/features/reminders/reminder-repository';
-import { cancelReminder, reconcileReminders, scheduleReminder, snoozeReminder, verifyScheduledNotification } from '@/features/reminders/notification-service';
+import { cancelReminder, completeReminderOccurrence, processReminderActionInApp, processReminderNotificationResponse, reconcileReminders, scheduleReminder, snoozeReminder, verifyScheduledNotification } from '@/features/reminders/notification-service';
 import { settleNativeNotification } from '@/features/reminders/native-notification-timeout';
+import { getFollowupSettings, saveFollowupSettings } from '@/features/reminders/followup-repository';
+import { defaultFollowupSettings, FollowupSettings } from '@/features/reminders/followup-policy';
 import type { Reminder, ReminderInput } from '@/features/reminders/reminder-model';
+import type { NotificationActionResult } from '@/features/reminders/notification-action-processor';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 
@@ -15,10 +18,13 @@ type TaskContextValue = {
   tasks: Task[];
   error: string | null;
   reminders: Record<string, Reminder>;
+  followupSettings: FollowupSettings;
+  updateFollowupSettings: (settings: FollowupSettings) => Promise<void>;
   saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null, newTaskId?: string) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
   changeStatus: (id: string, status: TaskStatus) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
+  actOnReminder: (taskId: string, action: 'done' | 'snooze15' | 'stillPending') => Promise<NotificationActionResult>;
 };
 
 const TaskContext = createContext<TaskContextValue | null>(null);
@@ -37,12 +43,14 @@ export function TaskProvider({ children }: PropsWithChildren) {
   const db = useSQLiteContext();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [reminders, setReminders] = useState<Record<string, Reminder>>({});
+  const [followupSettings, setFollowupSettings] = useState<FollowupSettings>(defaultFollowupSettings);
   const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     try {
       const nextTasks = await listTasks(db);
       setTasks(nextTasks);
       setReminders(Object.fromEntries((await listReminders(db)).map((item) => [item.taskId, item])));
+      setFollowupSettings(await getFollowupSettings(db));
       setError(null);
       return nextTasks;
     } catch {
@@ -67,43 +75,40 @@ export function TaskProvider({ children }: PropsWithChildren) {
   }, [db, tasks, refresh]);
 
   useEffect(() => {
-    const handled = new Set<string>();
-    const handle = (event: Notifications.NotificationResponse | null) => {
-      const taskId = event?.notification.request.content.data?.taskId;
-      if (!event || typeof taskId !== 'string') return;
-      const action = event.actionIdentifier;
-      const requestId = event.notification.request.identifier;
-      if (handled.has(requestId)) return;
-      handled.add(requestId);
-      void (async () => {
-        const reminder = await getReminder(db, taskId);
-        const task = (await listTasks(db)).find((item) => item.id === taskId);
-        if (action === 'complete') await changeStatus(taskId, 'completed');
-        else if (action === 'snooze15') await snooze(taskId, '15m');
-        else if (action === 'snooze1h') await snooze(taskId, '1h');
-        else if (action === 'snoozeTomorrow') await snooze(taskId, 'tomorrow');
-        else {
-          if (reminder && reminder.recurrence !== 'once' && task && task.status !== 'completed') await scheduleReminder(db, reminder, task, new Date(), true);
-          router.push(`/tasks/${taskId}`);
+    const inFlight = new Set<string>();
+    let cancelled = false;
+    const handle = async (event: Notifications.NotificationResponse | null) => {
+      if (!event) return;
+      const requestKey = `${event.notification.request.identifier}:${event.actionIdentifier}`;
+      if (inFlight.has(requestKey)) return;
+      inFlight.add(requestKey);
+      try {
+        const result = await processReminderNotificationResponse(db, event);
+        if (cancelled) return;
+        if (!result) {
+          const taskId = event.notification.request.content.data?.taskId;
+          if (typeof taskId === 'string') router.push(`/tasks/${taskId}`);
+          return;
         }
-        await refresh();
-      })().catch(() => setError('A notification action could not be completed. Reopen the task to review its reminder.'));
+        if (result.status === 'processed') await refresh();
+        if (cancelled) return;
+        Alert.alert(result.status === 'processed' ? 'Reminder updated' : 'Reminder not changed', result.message);
+      } catch {
+        if (!cancelled) Alert.alert('Reminder not updated', 'The action could not be saved. Open LifePilot and try again. No success has been recorded.');
+      } finally {
+        inFlight.delete(requestKey);
+      }
     };
-    void Notifications.getLastNotificationResponseAsync().then(handle);
-    const response = Notifications.addNotificationResponseReceivedListener(handle);
-    const received = Notifications.addNotificationReceivedListener((event) => {
-      const taskId = event.request.content.data?.taskId;
-      if (typeof taskId !== 'string') return;
-      void getReminder(db, taskId).then(async (reminder) => {
-        if (!reminder) { await reconcileReminders(db, await listTasks(db)); await refresh(); return; }
-        const task = (await listTasks(db)).find((item) => item.id === taskId);
-        if (task && reminder.recurrence !== 'once' && task.status !== 'completed') await scheduleReminder(db, reminder, task);
-        else if (task?.status === 'completed') await cancelReminder(db, reminder);
-        await refresh();
-      });
+    const received = Notifications.addNotificationReceivedListener(() => {
+      void reconcileReminders(db, tasks).then(refresh).catch(() => undefined);
     });
-    return () => { response.remove(); received.remove(); };
-  }, [db]);
+    // Both paths feed the same durable processor; SQLite, not JS listener lifetime, is authoritative.
+    void Notifications.getLastNotificationResponseAsync().then(handle).catch(() => {
+      if (!cancelled) Alert.alert('Reminder not updated', 'The notification action could not be loaded. Reopen the task to review its reminder.');
+    });
+    const response = Notifications.addNotificationResponseReceivedListener((event) => { void handle(event); });
+    return () => { cancelled = true; response.remove(); received.remove(); };
+  }, [db, refresh]);
 
   const saveTask = useCallback(async (input: TaskInput, id?: string, reminderInput?: ReminderInput | null, newTaskId?: string) => {
     const cleanInput = prepareTaskInput(input);
@@ -114,20 +119,22 @@ export function TaskProvider({ children }: PropsWithChildren) {
     if (!id && existing) {
       const refreshed = await refresh();
       if (!refreshed.some((task) => task.id === taskId)) throw new Error('The saved task did not appear in the refreshed task list.');
-      return { taskId: existing.id, reminderScheduled: await verifyScheduledNotification(await getReminder(db, taskId)) };
+      return { taskId: existing.id, reminderScheduled: await verifyScheduledNotification(await getReminder(db, taskId), db) };
     }
     const oldReminder = await getReminder(db, taskId);
+    const oldTask = id ? await getTask(db, taskId) : null;
     if (id) await updateTask(db, id, cleanInput, timestamp);
     else await createTask(db, taskId, cleanInput, timestamp);
     let reminderScheduled: boolean | null = reminderInput ? false : null;
     if (reminderInput !== undefined) {
-      if (oldReminder) await cancelReminder(db, oldReminder);
+      if (oldTask && oldReminder && reminderRequiresReschedule(oldTask, cleanInput, oldReminder, reminderInput)) await cancelReminder(db, oldReminder);
+      else if (oldReminder && !oldTask && reminderRequiresReschedule({ ...cleanInput, id: taskId } as Task, cleanInput, oldReminder, reminderInput)) await cancelReminder(db, oldReminder);
       const reminder = await saveReminder(db, taskId, reminderInput);
       if (reminder && reminderInput) {
         try { await scheduleReminder(db, reminder, { ...cleanInput, id: taskId } as Task); }
         catch { reminderScheduled = false; }
         const saved = await getReminder(db, taskId);
-        try { reminderScheduled = await settleNativeNotification(verifyScheduledNotification(saved), false); } catch { reminderScheduled = false; }
+        try { reminderScheduled = await settleNativeNotification(verifyScheduledNotification(saved, db), false); } catch { reminderScheduled = false; }
       }
     }
     const persisted = await getTask(db, taskId);
@@ -139,7 +146,13 @@ export function TaskProvider({ children }: PropsWithChildren) {
 
   const changeStatus = useCallback(async (id: string, status: TaskStatus) => {
     const reminder = await getReminder(db, id);
-    await setTaskStatus(db, id, status, new Date().toISOString());
+    const timestamp = new Date().toISOString();
+    if (status === 'completed' && reminder?.occurrenceKey && reminder.recurrence !== 'once') {
+      await completeReminderOccurrence(db, reminder, timestamp);
+      await refresh();
+      return;
+    }
+    await setTaskStatus(db, id, status, timestamp);
     if (reminder) {
       if (status === 'completed' && reminder.recurrence === 'once') await cancelReminder(db, reminder);
       else {
@@ -164,7 +177,20 @@ export function TaskProvider({ children }: PropsWithChildren) {
     await refresh();
   }, [db, tasks, refresh]);
 
-  const value = useMemo(() => ({ tasks, reminders, error, saveTask, changeStatus, removeTask, snooze }), [tasks, reminders, error, saveTask, changeStatus, removeTask, snooze]);
+  const actOnReminder = useCallback(async (taskId: string, action: 'done' | 'snooze15' | 'stillPending') => {
+    const result = await processReminderActionInApp(db, taskId, action);
+    await refresh();
+    return result;
+  }, [db, refresh]);
+
+  const updateFollowupSettings = useCallback(async (settings: FollowupSettings) => {
+    await saveFollowupSettings(db, settings);
+    setFollowupSettings(settings);
+    await reconcileReminders(db, await listTasks(db));
+    await refresh();
+  }, [db, refresh]);
+
+  const value = useMemo(() => ({ tasks, reminders, followupSettings, updateFollowupSettings, error, saveTask, changeStatus, removeTask, snooze, actOnReminder }), [tasks, reminders, followupSettings, updateFollowupSettings, error, saveTask, changeStatus, removeTask, snooze, actOnReminder]);
   return <TaskContext.Provider value={value}>{children}</TaskContext.Provider>;
 }
 

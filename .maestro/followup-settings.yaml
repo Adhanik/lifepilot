@@ -1,0 +1,62 @@
+appId: host.exp.Exponent
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    permissions:
+      notifications: deny
+- openLink: ${EXPO_URL}
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- extendedWaitUntil:
+    visible:
+      id: followup-mode-persistent
+    timeout: 20000
+- tapOn:
+    id: followup-mode-persistent
+- tapOn:
+    id: followup-advanced
+- assertVisible: "Periodic follow-ups within quiet hours and your daily limit."
+- scrollUntilVisible:
+    element:
+      id: persistent-limit-description
+    direction: DOWN
+    visibilityPercentage: 20
+- assertVisible:
+    id: quiet-start
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    permissions:
+      notifications: deny
+- openLink: ${EXPO_URL}
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: followup-advanced
+- scrollUntilVisible:
+    element:
+      id: persistent-limit-description
+    direction: DOWN
+    visibilityPercentage: 20
+- scrollUntilVisible:
+    element:
+      id: followup-mode-balanced
+    direction: UP
+- tapOn:
+    id: followup-mode-balanced

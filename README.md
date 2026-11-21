@@ -16,7 +16,8 @@ Notification permission is requested only when enabling a reminder. If denied, t
 
 - iOS schedules are best-effort, not exact alarms; Focus, power state, and system policy can affect delivery.
 - One-time notifications cannot reschedule themselves while the app is terminated. The next recurring occurrence is scheduled after notification interaction or at the next app launch/reconciliation.
-- No server push or background infrastructure is used. A production development build is recommended for native notification-action testing; local notifications are available in Expo Go SDK 58.
+- No server push or background infrastructure is used. Local notifications and category APIs are available on iOS in Expo Go SDK 58, but LifePilot's action buttons and response delivery in Expo Go have not been physically verified. Use a development build for that verification.
+- Done, Snooze, and Still pending actions open LifePilot. Expo Notifications does not deliver responses to killed apps when actions disable foreground launch; this project therefore enables it. Processing happens after JavaScript and SQLite initialize.
 - The database remains authoritative; notification IDs are an implementation detail.
 
 Life Inbox remains a task list. The Assistant has a deterministic local parser for task/reminder creation and edits, persisted conversation drafts, and an optional local AI gateway. Accounts, synchronization, and remote push are not implemented.
@@ -41,6 +42,25 @@ npm run certificates:setup
 ```
 
 Use `npm run start:standard` instead if you do not need this local certificate workaround.
+
+## Optional local iOS development build
+
+The existing `npm start` + Expo Go workflow remains available. A separate development build is recommended for testing notification buttons under LifePilot's own bundle identity. This checkout has Xcode 26.3 and CocoaPods 1.17.0; no paid Expo service is needed for a local build.
+
+No development client or signing settings are installed automatically. To prepare and build yourself:
+
+```sh
+npx expo install expo-dev-client
+npx expo run:ios --device
+```
+
+Connect and unlock the iPhone, trust the Mac, and enable Developer Mode. In the generated Xcode project's Signing & Capabilities, select your personal Apple account and allow automatic signing. The configured bundle ID is `com.lifepilot.app`; change it if that ID is already registered to someone else. Xcode may ask you to register the device and trust its developer certificate on the iPhone. Free personal-team provisioning generally has a short (typically seven-day) expiry and device/app limits; rebuilding can renew it. TestFlight requires paid Apple Developer Program enrollment and is not required here.
+
+After installation, run `npm start -- --localhost` and open LifePilot from the development client's launcher. Keep the original Expo Go installation intact. The development build has its own app container/database; do not uninstall either app to transfer or recover data. The `ios/` directory is generated and ignored.
+
+### Native queue recovery
+
+Native calls remain strictly serialized. A caller can receive a five-second timeout, but the queue must not release while the native promise is unresolved: releasing it could overlap native operations or schedule a duplicate. A permanently hung native operation therefore requires restarting the native app process; startup reconciliation compares SQLite with native pending requests before scheduling. No polling, unsafe timeout release, or replacement scheduling is used.
 
 ## Validate
 

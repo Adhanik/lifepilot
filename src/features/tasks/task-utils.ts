@@ -1,5 +1,15 @@
 import { Task, TaskInput } from './task-model';
 
+export function reminderRequiresReschedule(previous: Task, next: TaskInput, reminder?: { offset: string; customAt: string | null; recurrence: string; weekdays: number[] } | null, input?: { offset: string; customAt: string | null; recurrence: string; weekdays: number[] } | null): boolean {
+  if (!reminder || !input) return false;
+  const scheduleChanged = reminder.offset !== input.offset || reminder.customAt !== input.customAt || reminder.recurrence !== input.recurrence || JSON.stringify(reminder.weekdays) !== JSON.stringify(input.weekdays);
+  return scheduleChanged || (reminder.offset !== 'custom' && (previous.dueAt !== next.dueAt || previous.dueHasTime !== next.dueHasTime));
+}
+
+export function editingDueAt(task: Task, reminder?: { recurrence: string; nextAt: string | null }): string | null {
+  return reminder && reminder.recurrence !== 'once' && reminder.nextAt ? reminder.nextAt : task.dueAt;
+}
+
 export function prepareTaskInput(input: TaskInput): TaskInput {
   const title = input.title.trim();
   if (!title) throw new Error('Give your task a title.');

@@ -1,0 +1,92 @@
+appId: host.exp.Exponent
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    permissions:
+      notifications: deny
+    arguments:
+      disableOnboarding: "1"
+      disableFab: "1"
+- openLink: ${EXPO_URL}
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- tapOn: "^View ${TASK_TITLE}$"
+- scrollUntilVisible:
+    element:
+      id: reminder-snooze15
+    direction: DOWN
+- tapOn:
+    id: reminder-snooze15
+- assertVisible: "Snoozed for 15 minutes."
+- tapOn: OK
+- assertVisible:
+    id: reminder-next-time
+- scrollUntilVisible:
+    element:
+      id: reminder-still-pending
+    direction: DOWN
+- assertVisible:
+    id: reminder-done
+- tapOn:
+    id: reminder-still-pending
+    repeat: 2
+    delay: 50
+- assertVisible:
+    id: reminder-action-result
+- tapOn: OK
+- tapOn:
+    id: close-task-form
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      id: "^task-${TASK_TITLE}$"
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    permissions:
+      notifications: deny
+- openLink: ${EXPO_URL}
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- tapOn: "^View ${TASK_TITLE}$"
+- scrollUntilVisible:
+    element:
+      id: reminder-done
+    direction: DOWN
+- tapOn:
+    id: reminder-done
+- assertVisible:
+    id: reminder-action-result
+- tapOn: OK
+- tapOn:
+    id: close-task-form
+- scrollUntilVisible:
+    element:
+      id: "reopen-${TASK_TITLE}"
+    direction: DOWN
+

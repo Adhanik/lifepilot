@@ -1,3 +1,5 @@
+import type { FollowupMode } from './followup-policy';
+
 export const recurrenceTypes = ['once', 'daily', 'weekly', 'monthly', 'weekdays'] as const;
 export type RecurrenceType = (typeof recurrenceTypes)[number];
 export type ReminderOffset = 'due' | '15m' | '1h' | '1d' | 'custom';
@@ -14,11 +16,15 @@ export type Reminder = {
   notificationId: string | null;
   status: 'scheduled' | 'unscheduled' | 'disabled';
   snoozedUntil: string | null;
+  followupMode?: FollowupMode | null;
+  followupIntervalMinutes?: number | null;
+  occurrenceKey?: string | null;
+  policyGeneration?: number;
   createdAt: string;
   updatedAt: string;
 };
 
-export type ReminderInput = Pick<Reminder, 'offset' | 'customAt' | 'recurrence' | 'weekdays'>;
+export type ReminderInput = Pick<Reminder, 'offset' | 'customAt' | 'recurrence' | 'weekdays'> & Pick<Reminder, 'followupMode' | 'followupIntervalMinutes'>;
 
 export function nextOccurrence(input: ReminderInput, dueAt: string | null, dueHasTime: boolean, now: Date, timeZone: string): string | null {
   let date: Date | null = input.offset === 'custom' && input.customAt ? new Date(input.customAt) : dueAt ? new Date(dueAt) : null;

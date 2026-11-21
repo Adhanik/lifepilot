@@ -106,9 +106,9 @@ test('recurring proposals keep their recurrence while requiring duplicate confir
 });
 test('recurring next occurrence drives grouping without duplicating task IDs', () => {
   const task: Task = { id: 'weekly', title: 'Call LIC', description: null, category: null, priority: 'none', status: 'active', dueAt: new Date(2020, 0, 1).toISOString(), dueHasTime: true, createdAt: '', updatedAt: '', completedAt: null, deletedAt: null, revision: 1 };
-  const groups = groupTasks([task], { weekly: { recurrence: 'weekly', nextAt: new Date(2026, 10, 20, 10).toISOString() } });
+  const groups = groupTasks([task], { weekly: { recurrence: 'weekly', nextAt: new Date(2099, 10, 20, 10).toISOString() } });
   assert.equal(groups.upcoming[0].id, 'weekly');
-  assert.equal(groups.upcoming[0].dueAt, new Date(2026, 10, 20, 10).toISOString());
+  assert.equal(groups.upcoming[0].dueAt, new Date(2099, 10, 20, 10).toISOString());
   assert.equal(groups.overdue.length, 0);
 });
 test('relative and separate reminder times resolve deterministically', () => {

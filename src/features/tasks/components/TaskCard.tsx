@@ -18,6 +18,7 @@ export function TaskCard({ task }: { task: Task }) {
         accessibilityRole="checkbox"
         accessibilityState={{ checked: completed }}
         accessibilityLabel={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
+        testID={completed ? `reopen-${task.title}` : `complete-${task.title}`}
         onPress={() => void changeStatus(task.id, completed ? 'active' : 'completed')}
         style={({ pressed }) => [styles.checkbox, completed && styles.checked, pressed && styles.pressed]}
       >

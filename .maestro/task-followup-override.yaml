@@ -1,0 +1,54 @@
+appId: host.exp.Exponent
+---
+- launchApp:
+    clearState: false
+    permissions:
+      notifications: deny
+- openLink: ${EXPO_URL}
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- tapOn: "^View ${TASK_TITLE}$"
+- scrollUntilVisible:
+    element:
+      text: Follow-up options
+    direction: DOWN
+- tapOn: Follow-up options
+- tapOn:
+    id: reminder-choice-Gentle
+- scrollUntilVisible:
+    element:
+      text: Save changes
+    direction: DOWN
+- tapOn: Save changes
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- tapOn: "^View ${TASK_TITLE}$"
+- scrollUntilVisible:
+    element:
+      text: Follow-up options
+    direction: DOWN
+- tapOn: Follow-up options
+- tapOn:
+    id: reminder-choice-Default
+- scrollUntilVisible:
+    element:
+      text: Save changes
+    direction: DOWN
+- tapOn: Save changes

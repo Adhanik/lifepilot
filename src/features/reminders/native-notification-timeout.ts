@@ -1,10 +1,18 @@
 export function createSerialQueue(timeoutMs = 5000) {
   let tail: Promise<unknown> = Promise.resolve();
   return function enqueue<T>(operation: () => Promise<T>, after?: () => Promise<void>): Promise<T | undefined> {
-    const work = tail.catch(() => undefined).then(operation);
-    const queued = after ? work.then(after) : work;
+    let execute!: () => Promise<T>;
+    const work = new Promise<T>((resolve, reject) => {
+      execute = () => { operation().then(resolve, reject); return work; };
+    });
+    const queued = tail.catch(() => undefined).then(async () => {
+      const result = await execute();
+      if (after) await after();
+      return result;
+    });
     tail = queued.catch(() => undefined);
-    return settleNativeNotification<T | undefined>(work, undefined, timeoutMs);
+    void queued.catch(() => undefined);
+    return settleNativeNotification<T | undefined>(queued, undefined, timeoutMs);
   };
 }
 

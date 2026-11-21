@@ -11,6 +11,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useTasks } from '../TaskContext';
 import { Button } from '@/components/ui';
 import { duplicateRequiringConfirmation, TaskDuplicate } from '@/features/assistant/duplicate-detection';
+import { editingDueAt } from '../task-utils';
 import { listTasks } from '../task-repository';
 import { colors, radii, spacing, typography } from '@/theme';
 
@@ -22,10 +23,19 @@ export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInp
   const [category, setCategory] = useState<TaskInput['category']>(task?.category ?? null);
   const [priority, setPriority] = useState(task?.priority ?? 'none');
   const [status, setStatus] = useState(task?.status ?? 'active');
-  const [dueAt, setDueAt] = useState(task?.dueAt || draft?.task.dueAt ? new Date(task?.dueAt ?? draft!.task.dueAt!) : null);
+  const [dueAt, setDueAt] = useState(() => {
+    const value = task ? editingDueAt(task, reminders[task.id]) : draft?.task.dueAt ?? null;
+    return value ? new Date(value) : null;
+  });
   const [dueHasTime, setDueHasTime] = useState(task?.dueHasTime ?? draft?.task.dueHasTime ?? false);
+  const persistedDueAt = task ? editingDueAt(task, reminders[task.id]) : draft?.task.dueAt ?? null;
+  const [savedDue, setSavedDue] = useState({ dueAt: persistedDueAt, dueHasTime });
+  const [savedReminder, setSavedReminder] = useState<ReminderInput | null | undefined>(task ? reminders[task.id] ? { offset: reminders[task.id].offset, customAt: reminders[task.id].customAt, recurrence: reminders[task.id].recurrence, weekdays: reminders[task.id].weekdays, followupMode: reminders[task.id].followupMode ?? null, followupIntervalMinutes: reminders[task.id].followupIntervalMinutes ?? null } : null : undefined);
   const [saving, setSaving] = useState(false);
-  const [reminder, setReminder] = useState<ReminderInput | null | undefined>(draft?.reminder ?? undefined);
+  const [reminder, setReminder] = useState<ReminderInput | null | undefined>(draft?.reminder ?? savedReminder);
+  const hasPersistedReminder = !!task && !!reminders[task.id];
+  const remindersChanged = !!task && (hasPersistedReminder || reminder !== undefined) && (dueAt?.toISOString() !== savedDue.dueAt || dueHasTime !== savedDue.dueHasTime || JSON.stringify(reminder ?? savedReminder) !== JSON.stringify(savedReminder));
+  const reminderActionsDisabled = remindersChanged;
   async function save() {
     await persist(false);
   }
@@ -73,7 +83,7 @@ export function TaskForm({ task, draft }: { task?: Task; draft?: { task: TaskInp
 
       <Text style={styles.label}>STATUS</Text><View style={styles.choices}>{(['active', 'waiting', 'completed'] as const).map((value) => <Choice key={value} label={value.charAt(0).toUpperCase() + value.slice(1)} selected={status === value} onPress={() => setStatus(value)} />)}</View>
       <DueDateTimeFields dueAt={dueAt} dueHasTime={dueHasTime} onChange={(date, hasTime) => { setDueAt(date); setDueHasTime(hasTime); }} />
-      {task ? <ReminderCard task={task} /> : null}
+      {task ? <ReminderCard task={task} disableActions={reminderActionsDisabled} /> : null}
       <ReminderFields reminder={reminders[task?.id ?? '']} hasDueTime={!!dueAt && dueHasTime} onChange={setReminder} />
       <Button label={saving ? 'Saving…' : task ? 'Save changes' : 'Create task'} onPress={() => void save()} disabled={saving} style={styles.save} />
       {task ? <><Button label={task.status === 'completed' ? 'Reopen task' : 'Mark complete'} variant="secondary" onPress={() => void changeStatus(task.id, task.status === 'completed' ? 'active' : 'completed').then(() => router.back())} /><Button label="Delete task" variant="danger" onPress={deleteCurrent} /></> : null}
