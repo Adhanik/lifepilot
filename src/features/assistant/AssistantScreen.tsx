@@ -6,6 +6,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { router, useFocusEffect } from 'expo-router';
 import { useTasks } from '@/features/tasks/TaskContext';
 import { getTask, listTasks } from '@/features/tasks/task-repository';
+import { listOccurrences } from '@/features/reminders/followup-repository';
 import { duplicateRequiringConfirmation } from './duplicate-detection';
 import { undoCreatedTask } from './undo';
 import { executeConfirmedAction } from './action-executor';
@@ -42,7 +43,8 @@ export default function AssistantScreen() {
   async function send(text = input, isRetry = false) {
     if (!text.trim() || loading || !conversationId) return;
     setError('');
-    const resolution = handleAssistantMessage(text, pendingIntent, tasks, reminders);
+    const occurrences = /\b(?:complete|completed|finish|finished|done)\b/i.test(text) ? await listOccurrences(db) : [];
+    const resolution = handleAssistantMessage(text, pendingIntent, tasks, reminders, new Date(), occurrences);
     if (resolution) {
       if (!isRetry) await addMessage(db, conversationId, { role: 'user', content: text.trim(), status: 'complete' });
       if (resolution.draft && resolution.response.type === 'clarification') {
@@ -105,11 +107,12 @@ export default function AssistantScreen() {
     }
     await saveTaskDraft(db, conversationId, null); setPendingIntent(null);
     const outcome = await executeConfirmedAction(action, { tasks: await listTasks(db), createdTaskId: message.taskId, saveTask, changeStatus, removeTask, snooze, claim: () => claimMessage(db, message.id) });
+      if (!outcome.executed) return;
       const savedTaskId = outcome.taskId ?? (action.type === 'create_task' ? message.taskId : action.taskId);
       if (savedTaskId) await completeMessage(db, message.id, savedTaskId);
       setMessages((await getConversation(db, conversationId)).messages);
     } catch (failure) {
-      if (message.taskId && await getTask(db, message.taskId)) {
+      if (action.type === 'create_task' && message.taskId && await getTask(db, message.taskId)) {
         await completeMessage(db, message.id, message.taskId);
       } else {
         await db.runAsync(`UPDATE messages SET status = 'pending' WHERE id = ? AND status IN ('pending', 'complete')`, message.id);
@@ -172,7 +175,7 @@ function SavedActionCard({ message, tasks, reminders, onEdit, onOpen, onUndo, un
   const created = message.action?.type === 'create_task';
   const creationAction = message.action?.type === 'create_task' ? message.action : undefined;
   const notification = reminder?.notificationId && reminder.status === 'scheduled' ? 'Scheduled and verified on this device' : creationAction?.reminder ? 'Not scheduled — open the task to review notification access' : 'No notification';
-  return <View style={styles.actions}><Text style={typography.subheading}>{created ? 'Reminder saved' : 'Task updated'}</Text><Text>Task: {task.title}</Text>{task.dueAt ? <Text>When: {new Date(task.dueAt).toLocaleString()}</Text> : null}{creationAction?.reminder ? <Text>Notification: {notification}</Text> : null}<Button label="Edit" onPress={onEdit} /><Button label="Open Task" variant="secondary" onPress={onOpen} />{created ? <Button label="Undo" variant="secondary" onPress={onUndo} disabled={undoing} /> : null}</View>;
+  return <View style={styles.actions}><Text style={typography.subheading}>{created ? 'Reminder saved' : message.action?.type === 'set_status' && message.action.occurrenceKey ? 'Occurrence completed' : 'Task updated'}</Text><Text>Task: {task.title}</Text>{task.dueAt ? <Text>When: {new Date(message.action?.type === 'set_status' && message.action.occurrenceKey ? message.action.occurrenceKey : task.dueAt).toLocaleString()}</Text> : null}{creationAction?.reminder ? <Text>Notification: {notification}</Text> : null}<Button label="Edit" onPress={onEdit} /><Button label="Open Task" variant="secondary" onPress={onOpen} />{created ? <Button label="Undo" variant="secondary" onPress={onUndo} disabled={undoing} /> : null}</View>;
 }
 const styles = StyleSheet.create({
   composerTools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg }, dismiss: { flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }, dismissText: { ...typography.bodySmall, color: colors.primary, fontWeight: '600' },

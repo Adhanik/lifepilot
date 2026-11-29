@@ -1,3 +1,4 @@
+import { processAssistantCompletion } from './notification-action-processor';
 import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
@@ -239,4 +240,9 @@ export async function notificationDiagnostics(db: SQLiteDatabase) {
     return { id: request.identifier, taskId, reminderId, trigger: request.trigger, taskStatus: task?.status ?? 'missing', persistedNotificationId: typeof reminderId === 'string' ? reminders.find((item) => item.id === reminderId)?.notificationId ?? 'missing' : 'missing' };
   };
   return { pending: pending.map(inspect), delivered: delivered.map((item) => inspect(item.request)) };
+}
+
+// Assistant proposals carry a fixed occurrence identity across confirmation and retries.
+export async function completeAssistantOccurrence(db: SQLiteDatabase, taskId: string, key: string) {
+  return processAssistantCompletion(db, taskId, key, followupAdapter, new Date(), runInNotificationQueue);
 }

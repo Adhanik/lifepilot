@@ -5,7 +5,7 @@ import type { ReminderInput } from '@/features/reminders/reminder-model';
 type Services = {
   tasks: Task[];
   saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null, taskId?: string) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
-  changeStatus: (id: string, status: TaskStatus) => Promise<void>;
+  changeStatus: (id: string, status: TaskStatus, occurrenceKey?: string, assistantRequest?: boolean) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
   createdTaskId?: string;
@@ -18,7 +18,7 @@ export async function executeConfirmedAction(action: AssistantAction, services: 
   let taskId: string | undefined;
   if (action.type === 'create_task') { const result = await services.saveTask(action.task, action.linkedTaskId, action.reminder, services.createdTaskId); reminderScheduled = result.reminderScheduled; taskId = result.taskId; }
   if (action.type === 'update_task') { await services.saveTask(action.task, action.taskId, action.reminder); taskId = action.taskId; }
-  if (action.type === 'set_status') await services.changeStatus(action.taskId, action.status);
+  if (action.type === 'set_status') await services.changeStatus(action.taskId, action.status, action.occurrenceKey, true);
   if (action.type === 'delete_task') await services.removeTask(action.taskId);
   if (action.type === 'snooze') await services.snooze(action.taskId, action.option);
   if (action.type === 'cancel_reminder') { const task = services.tasks.find((item) => item.id === action.taskId); if (task) await services.saveTask(task, task.id, null); }

@@ -38,25 +38,33 @@ appId: host.exp.Exponent
     optional: true
 - scrollUntilVisible:
     element:
-      id: reminder-date
+      id: "^reminder-date-${TASK_TITLE}$"
     direction: DOWN
 - tapOn:
-    id: reminder-date
+    id: "^reminder-date-${TASK_TITLE}$"
+- extendedWaitUntil:
+    visible:
+      id: reminder-picker-done
+    timeout: 10000
 - tapOn:
     id: reminder-picker-done
 - copyTextFrom:
-    id: reminder-date-value
+    id: "^reminder-date-value-${TASK_TITLE}$"
 - evalScript: ${output.selectedDate = maestro.copiedText; output.selectedDateLabel = maestro.copiedText.match(/(\d{1,2})\s+([A-Za-z]{3})/).slice(1).join(' ')}
 - scrollUntilVisible:
     element:
-      id: reminder-time
+      id: "^reminder-time-${TASK_TITLE}$"
     direction: DOWN
 - tapOn:
-    id: reminder-time
+    id: "^reminder-time-${TASK_TITLE}$"
+- extendedWaitUntil:
+    visible:
+      id: reminder-picker-done
+    timeout: 10000
 - tapOn:
     id: reminder-picker-done
 - copyTextFrom:
-    id: reminder-time-value
+    id: "^reminder-time-value-${TASK_TITLE}$"
 - evalScript: ${output.selectedTime = maestro.copiedText}
 - scrollUntilVisible:
     element:

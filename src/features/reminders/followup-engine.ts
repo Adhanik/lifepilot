@@ -73,7 +73,8 @@ export async function recoverRecurringOccurrence(db: SQLiteDatabase, reminder: R
     !pendingRequests.some((request) => request.reminderId === reminder.id && request.occurrenceKey === current.key);
   const stale = !reminder.nextAt || new Date(reminder.nextAt) <= now || missingInitialSchedule;
   if (current?.status !== 'completed' && !stale) return reminder;
-  const nextAt = nextOccurrence(reminder, task.dueAt, task.dueHasTime, now, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const advanceAfter = current?.status === 'completed' ? new Date(Math.max(now.getTime(), Date.parse(current.scheduledAt))) : now;
+  const nextAt = nextOccurrence(reminder, task.dueAt, task.dueHasTime, advanceAfter, Intl.DateTimeFormat().resolvedOptions().timeZone);
   if (!nextAt) return reminder;
   for (const request of pendingRequests) {
     if (request.reminderId === reminder.id && (stale || current?.status === 'completed')) await native.cancel(request.identifier);

@@ -39,6 +39,15 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
     }
     base.dueAt = date.toISOString(); base.dayPreference = null; base.weekday = null;
   }
+  const calendar = parseCalendarDate(text, now);
+  const namedDays = [...text.matchAll(/\b(?:day after tomorrow|tomorrow|today|tonight|tmrw|tom)\b/ig)];
+  if (!separateReminder && namedDays.length + Number(!!relative) + Number(!!calendar) > 1) {
+    base.error = 'More than one date was specified. Choose one destination date and time.';
+  }
+  if (calendar) {
+    if (calendar.error) base.error = calendar.error;
+    else { base.dueAt = calendar.date!.toISOString(); base.dayPreference = null; base.weekday = null; }
+  }
   if (/every\s+(?:two|2|second|other)\s+weeks?|fortnight/i.test(text)) base.error = 'Every two weeks is not supported yet. Choose every week, every month, or a one-time reminder.';
   if (/\bevery\s+(?:other\s+day|2\s+days|two\s+days)\b/i.test(text)) base.error = 'Every other day is not supported yet. Choose daily, every week, or a one-time reminder.';
   if (/\bbiweekly\b/i.test(text)) base.error = '"Biweekly" is ambiguous (twice a week or every two weeks). Choose weekly or every two weeks, then pick one-time or weekly.';
@@ -79,16 +88,17 @@ export function resolveTaskDraft(message: string, previous: TaskDraft | null, no
     if (/tonight/i.test(text)) base.dayPreference = 'today';
     else if (/next weekend/i.test(text)) base.dayPreference = 'next_weekend';
     else if (/next week/i.test(text)) base.dayPreference = 'next_week';
-    else if (/tomorrow|tom|tmrw/i.test(text)) base.dayPreference = 'tomorrow';
+    else if (/\bday after tomorrow\b/i.test(text)) { base.dueAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).toISOString(); base.dayPreference = null; }
+    else if (/\b(?:tomorrow|tom|tmrw)\b/i.test(text)) base.dayPreference = 'tomorrow';
     else if (/today/i.test(text)) base.dayPreference = 'today';
-    if (relative) { base.dayPreference = null; base.weekday = null; }
+    if (calendar?.date || relative) { base.dayPreference = null; base.weekday = null; }
     if (base.recurrence !== 'once' && !base.dayPreference) base.dayPreference = base.dueAt ? null : 'today';
   }
   const recurringWeekday = Object.entries(weekdays).find(([name]) => new RegExp(`\\bevery\\s+${name}\\b`, 'i').test(text));
   if (recurringWeekday) { base.dayPreference = 'weekday'; base.weekday = recurringWeekday[1]; }
   const weekday = Object.entries(weekdays).find(([name]) => new RegExp(`\\b(?:by\\s+|on\\s+|coming\\s+)${name}\\b`, 'i').test(text));
   if (weekday) { base.dayPreference = 'weekday'; base.weekday = weekday[1]; }
-  const timing = relative ? base.time : parseExactTime(text);
+  const timing = parseExactTime(text) ?? (relative ? base.time : null);
   if (timing) { base.time = timing; base.provenance = 'provided'; }
   else if (/morning/i.test(text) && base.time.kind === 'missing') base.time = { kind: 'morning' };
   if (base.error) return { draft: base, response: { type: 'clarification', message: base.error } };
@@ -167,9 +177,29 @@ function parseExactTime(text: string): TaskDraft['time'] | null {
 }
 function emptyDraft(): TaskDraft { return { title: null, dueAt: null, dayPreference: null, weekday: null, time: { kind: 'missing' }, reminderRequested: true, recurrence: 'once', provenance: 'missing' }; }
 function extractTitle(text: string): string | null {
+  const calendar = parseCalendarDate(text, new Date());
+  if (calendar) text = text.replace(calendar.match, '');
   let title = text.replace(/[.?!]+$/, '').replace(/^.*?remind(?:\s+me)?(?:\s+(?:for|to|about))?\s*/i, '').replace(/,?\s*remind me(?:\s+(?:morning|afternoon|evening))?$/i, '').replace(/^(?:i\s+)?(?:have to|need to)\s+/i, '');
-  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(?:every\s+)?(?:today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\b(?:every\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
-  title = title.replace(/\bat\s+(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|noon|midday|midnight)/ig, '').replace(/\bevery\s+(?:day|morning|weekday|weekdays?|weekend|two\s+weeks|2\s+weeks|month(?:\s+(?:on\s+)?(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)?|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\bin\s+\d+\s+(?:minutes?|mins?|hours?)\b/ig, '').replace(/,?\s*remind me\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)/ig, '').replace(/\s+by\s*$/i, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '').replace(/\s+by\s*$/i, '');
+  title = title.replace(/^(?:go\s+(?:on|for)\s+)/i, 'Go for a ').replace(/\b(?:every\s+)?(?:day after tomorrow|today|tomorrow|tom|tmrw|next week|next weekend|coming\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|morning|tonight)\b/ig, '').replace(/\b(?:every\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/ig, '').replace(/\bin\s+(?:the\s+)?(?:afternoon|evening)\b/ig, '');
+  title = title.replace(/\bat\s+(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|noon|midday|midnight)/ig, '').replace(/\bevery\s+(?:day|morning|weekday|weekdays?|weekend|two\s+weeks|2\s+weeks|month(?:\s+(?:on\s+)?(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)?|mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)\b/ig, '').replace(/\b(?:daily|weekly)\b/ig, '').replace(/\bin\s+\d+\s+(?:minutes?|mins?|hours?|days?|weeks?|months?)\b/ig, '').replace(/,?\s*remind me\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)/ig, '').replace(/\s+by\s*$/i, '').replace(/\s{2,}/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '').replace(/\s+by\s*$/i, '');
   return title ? title.replace(/^to\s+/i, '').replace(/^./, (letter) => letter.toUpperCase()) : null;
 }
 
+
+// Parse explicit dates as local calendar components; never Date.parse ambiguous numeric dates.
+function parseCalendarDate(text: string, now: Date): { date?: Date; error?: string; match: string } | null {
+  const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+  const iso = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  const named = text.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+(\d{4}))?\b/i);
+  if (!iso && !named) {
+    const ambiguous = text.match(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/);
+    return ambiguous ? { match: ambiguous[0], error: 'Use an unambiguous date such as 1 December 2026 or 2026-12-01.' } : null;
+  }
+  const year = iso ? Number(iso[1]) : Number(named![3] ?? now.getFullYear());
+  const month = iso ? Number(iso[2]) - 1 : months.indexOf(named![2].toLowerCase());
+  const day = Number(iso ? iso[3] : named![1]);
+  const date = new Date(year, month, day);
+  const match = (iso ?? named)![0];
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return { match, error: 'Choose a valid calendar date.' };
+  return { match, date };
+}

@@ -1,0 +1,138 @@
+# LifePilot — Increment 3.2 final stabilization
+Updated 29 November 2026. **Increment 3.2 functional implementation is approved.** Physical notification verification is tracked separately and Increment 3.3 has not been implemented.
+
+## Approval and physical iPhone verification
+The user approved Increment 3.2 functionality after physical iPhone testing confirmed:
+- Daily recurring creation and Home visibility.
+- Explicit `for today` completion and early advancement to tomorrow.
+- Natural repeated-completion and first-person completion responses without advancing the next occurrence.
+- Safe rejection of historical and future completion requests.
+- Tomorrow’s pending occurrence after force-closing and reopening the app.
+
+Outstanding physical checks, tracked separately from functional approval:
+- Cancellation of today’s completed-occurrence iOS notification.
+- Exactly one actual next-day notification delivery.
+- The already-completed response after a full application restart (tomorrow’s pending occurrence restart persistence is already verified).
+
+## Verified starting point
+The user confirmed on a physical iPhone: one-time completion, day-after-tomorrow rescheduling, early daily completion, next-day advancement, Home refresh, safe repeated completion, and occurrence persistence across restart. The earlier 212-test suite, SQLite integration tests and Maestro reminder-persistence flow had passed. Physical cancellation and next-day OS notification delivery remained unverified. All existing uncommitted Kimi/Codex/Astra work was preserved.
+
+## Final root causes and decisions
+1. The completion regexes captured `task for today` in the task name and only accepted done/completed at the end. First-person reports such as “I’ve done … today” were not completion intents and could fall into draft parsing.
+   `completion-intent.ts` now separates direct, marked and first-person completion wording from task identity and today/tomorrow/yesterday qualifiers. It returns raw and qualified identity candidates; exact raw-title precedence preserves titles such as “Call John in 2 days” and titles ending in a temporal word. Existing exact/partial matching, ambiguity clarification and confirmation remain in use. Explicit historical/future recurring completion still clarifies rather than substituting today.
+2. After advancement, the reminder correctly pointed to tomorrow, but the assistant received no persisted occurrence history. Its existing safe fallback therefore could not distinguish a completed today from missing/ambiguous state.
+   Completion messages now read `listOccurrences` from SQLite before routing. Exactly one valid same-day row with completed status produces a read-only answer. The next reminder is mentioned only when its future `nextAt`, current occurrence pointer, pending next occurrence, scheduled status and notification ID agree. Missing, pending, multiple same-day rows or incomplete scheduling data retain the safe clarification/limited answer. No task action or completion event is emitted for an already-completed response.
+
+The recurrence engine, notification processor, action schema, migrations and dependencies were not changed in this final pass. No additional LLM request was introduced.
+
+## Files changed in this final pass
+- `src/features/assistant/completion-intent.ts` (new)
+- `src/features/assistant/task-edit.ts`
+- `src/features/assistant/assistant-flow.ts`
+- `src/features/assistant/AssistantScreen.tsx`
+- `src/features/assistant/final-stabilization.test.ts` (new, 9 tests)
+- `src/features/reminders/early-completion-integration.test.ts`
+- `PROJECT_HANDOVER.md`
+
+## Automated evidence
+- Failing regressions were captured before production changes in `.local/final-stabilization-before.log`.
+- `npx tsc --noEmit`: actual TypeScript exit code 0; log `.local/final-stabilization-types.log`.
+- `CI=1 npm test`: actual test exit code 0; **221 passed, 0 failed**; log `.local/final-stabilization-tests.log`.
+- Focused tests cover all supplied natural variants, case/punctuation/whitespace, temporal title text, one-time/daily tasks, early/late completion, ambiguous names, missing/ambiguous history, historical/future requests, repeated answers and unverified next schedules.
+- Real disposable file-backed SQLite tests execute the qualified command, close/reopen the database, return the persisted already-completed answer, preserve tomorrow’s pending row, and prove unchanged notification-event counts and native request lists. They use an injected adapter, not OS delivery.
+- The final implementation pass did not perform Maestro or physical testing. The user subsequently passed the functional iPhone checks listed above. No new Maestro run was performed; there is no dedicated temporal-completion Maestro flow, and the prior reminder-persistence evidence remains below.
+
+## Exact physical iPhone verification
+From `/Users/amitdhanik/lifepilot`, run `npm start -- --tunnel`, then open the same LifePilot development build/Expo Go project used for the verified tests. The gateway is not needed for these deterministic commands.
+
+1. Create a uniquely titled daily task such as `Drink water final`, due today at 9:00 PM, with its reminder enabled.
+2. Send `Complete my drink water final task for today.` Confirm once. Home must remove today’s occurrence; Tasks/Assistant must show tomorrow at 9:00 PM and retain the series.
+3. Repeat with `Complete today’s drink water final task`, `Mark drink water final as done for today`, `I have completed my drink water final task`, and `I’ve done my drink water final task today`. Each must answer that today is already complete, show the actual next reminder when scheduled, and show no confirmation card. Tomorrow must remain pending.
+4. Force-close/reopen LifePilot and repeat the last command. The same answer and tomorrow’s occurrence must persist, without duplicate tasks, completion events or notifications.
+5. Try `Complete drink water final yesterday` and `Complete drink water final tomorrow`; both must clarify and change nothing. Also check a missing-history/unresolved case if available.
+6. Verify today’s delivered/pending notifications are cancelled and tomorrow’s notification is delivered once. These OS-level checks are still outstanding; do not infer them from the adapter tests.
+
+Next agent: Increment 3.2 functionality is approved; do not repeat the completed parser/recurrence investigation. Track the three outstanding physical checks above separately. Increment 3.3 remains plan-only pending user approval.
+
+---
+
+
+# Physical regression stabilization follow-up
+Updated 29 November 2026. Scope remains Increment 3.2.
+
+## User-confirmed iPhone results before this follow-up
+“Mark my Test2 completed” passed confirmation, completion, Home removal and counter update.
+“What tasks do I have today?” passed read-only routing.
+These behaviors were preserved. The new fixes below have not been tested on a physical iPhone.
+
+## Root causes and focused changes
+1. task-draft.ts matched tomorrow inside day after tomorrow. Its relative-date branch also suppressed explicit time parsing for in N days. Creation and task-edit rescheduling already share resolveTaskDraft; the rescheduler isolates the destination after the final “to”, preserving the original title.
+   Longer expressions now take precedence. Calendar dates use validated local components (day/month-name/year or ISO year-month-day). Ambiguous slash dates, impossible dates and conflicting destination dates clarify. An unchanged reschedule returns an answer without a mutation.
+2. notification-action-processor.ts selected the first recurrence after now. When completion occurred before 22:53, this returned the occurrence just completed and persisted its date back to reminders.next_at. Home/Tasks and queries were projecting that stored date correctly.
+   Advancement now starts strictly after max(now, completed scheduledAt). followup-engine recovery uses the same boundary for a completed persisted occurrence, repairing the old state after restart. Existing occurrence cancellation, next scheduling, event deduplication, identity checks and TaskContext refresh remain in use.
+3. Maestro reused picker IDs across pending draft cards. The initial ancestor-based selector attempt failed under iOS accessibility. Date/time controls and values now have draft-specific IDs, with explicit modal waits. The full existing reminder-persistence flow passed on the dedicated simulator, including selected date/time, repeated Create taps, Tasks and restart assertions.
+
+## Evidence
+Failing regressions were run before production fixes; .local/physical-regressions-before.log records the incorrect November 30 destination and today's date retained after early completion.
+TypeScript passes. Full suite passes 212 tests.
+The 12 temporal regression tests also pass with TZ=America/New_York, including local calendar arithmetic across DST and year boundaries.
+early-completion-integration.test.ts uses real disposable file-backed node:sqlite databases with production migrations/repositories/processor and an injected native notification adapter. It covers Vit D at 22:53, completion at 21:00 and 23:00, outstanding notification/follow-up cancellation, one next-day request, stale proposal rejection, repeated command clarification, reopening SQLite, Home/Tasks projections, read-only answers, and repair of the prior persisted pointer. Rescheduling is executed through action-executor and re-read after SQLite reopening.
+The native adapter proves scheduling requests and deduplication, not OS notification delivery.
+Maestro passed with exit code 0; evidence in .local/physical-fixes-maestro-retry/console.log and its screenshot/log subfolders. Earlier failed attempt is retained in .local/physical-fixes-maestro.
+Other logs: .local/stabilization-tests.log, .local/stabilization-types.log, .local/calendar-dst-tests.log.
+
+## Files changed in this follow-up
+- src/features/assistant/task-draft.ts
+- src/features/assistant/task-edit.ts
+- src/features/assistant/relative-date-regression.test.ts
+- src/features/reminders/notification-action-processor.ts
+- src/features/reminders/followup-engine.ts
+- src/features/reminders/early-completion-integration.test.ts
+- src/features/assistant/ReminderDraftCard.tsx
+- .maestro/reminder-persistence.yaml
+- PROJECT_HANDOVER.md
+
+## Physical retest and remaining limits
+1. On November 29, move “Call John in 2 days” to day after tomorrow at 5 PM. Both cards must say December 1. Repeat the same destination and expect “already scheduled.”
+2. Before today's daily Vit D due time, complete it. Home count must decrement and Next up must show tomorrow at 22:53.
+3. Repeat completion and try a stale confirmation; tomorrow must remain pending. Restart and verify the same state.
+4. Confirm today's reminder/follow-ups no longer fire and tomorrow's notification fires once. Also recheck today's read-only query.
+Historical or unresolved recurring completion still clarifies. Explicit calendar dates currently support full English month names in day-first form and ISO dates; ambiguous numeric formats clarify.
+No physical iPhone testing or OS-delivery verification was performed in this follow-up. No Increment 3.3 work, data reset, dependency upgrades, commit or push. Stop pending user approval.
+
+---
+## Previous handover (historical context)
+
+# LifePilot Increment 3.2 stabilization
+Updated 29 November 2026.
+
+## Entry state and preserved work
+Git initially showed modified task-edit.ts and task-answers.ts plus three untracked task-conversation test files. These added complete/mark commands, priority/status edits, ambiguous-match confirmation, and expanded read-only answers. Attribution is based on the supplied Kimi handoff and checkout state, not independent authorship evidence. All were preserved except two recurring tests asserting obsolete or unsafe semantics.
+
+## Changes
+- Make/mark/complete/finish completion forms preserve task identity and confirmation. Task/reminder suffixes are stripped and exact normalized titles take precedence.
+- Rescheduling splits at the final explicit “to” delimiter, preserving relative-time expressions within titles.
+- Read queries route before drafts, including with an incomplete draft. Unresolved commands clarify.
+- Recurring completion proposals carry an ISO occurrenceKey. Only a valid occurrence on today's local calendar date is proposed. Missing, old, future, and unresolved explicit historical targets clarify.
+- Execution checks the latest reminder identity and uses the existing occurrence-aware notification processor, including its serialization, event deduplication, persistence, and next-occurrence scheduling.
+- Legacy recurring proposals lacking occurrenceKey fail safely. Direct Home/Tasks completion keeps its existing path.
+- Success cards display the affected occurrence time. Failed edits cannot become successful merely because the task exists.
+- Task query grouping receives the supplied clock and uses recurring nextAt for display dates.
+- No migration, dependency update, reset, commit, or Increment 3.3 work.
+
+## Verification
+TypeScript passed. Full suite passed 197 tests, including the four physical failures, absent/old/future occurrence identity, stale proposals, duplicate completion, and preservation of the next recurrence.
+Existing notification processor tests cover concurrent actions, deleted/stale identities, recurring scheduling, and durable deduplication.
+Maestro reminder-persistence was attempted on LifePilot E2E simulator. It failed at the time picker Done selector (reminder-picker-done). Creation and restart assertions were not reached.
+Artifacts are under .local/stabilization-maestro; console.log contains the failure. Unit and type logs are .local/stabilization-tests.log and .local/stabilization-types.log.
+No physical iPhone verification performed in this run.
+
+## Remaining limits and next verification
+Historical recurring completion is intentionally unresolved in the assistant; the user must review the desired occurrence. It never falls back to today's or next occurrence. The assistant currently requires the persisted occurrenceKey to represent today; recovery from missing or historical identity is not implemented in this parser.
+The UI E2E picker failure needs investigation before declaring end-to-end stabilization verified.
+Verify on iPhone:
+1. “Make my Take grocery task as completed.” Confirm once and verify only that task completes.
+2. “Move my Call John in 2 days task to tomorrow at 5 PM.” Verify unchanged title/identity and correct date/time.
+3. “What tasks do I have today?” with and without an incomplete draft. Verify a read-only answer.
+4. Complete today's daily reminder after reviewing the dated proposal. Verify Home removes that occurrence and the next remains. Try an older request and a stale confirmation after advancing the occurrence; verify clarification/error and no newer completion.
+Stop at Increment 3.2 pending user review.

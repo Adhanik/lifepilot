@@ -3,13 +3,25 @@ import { resolveTaskDraft, TaskDraft } from './task-draft';
 import { deterministicTaskAnswer } from './task-answers';
 import type { Task } from '@/features/tasks/task-model';
 import type { Reminder } from '@/features/reminders/reminder-model';
+import type { StoredOccurrence } from '@/features/reminders/followup-repository';
+import { isUnmatchedCompletionReport } from './completion-intent';
 
 import { resolveTaskEdit } from './task-edit';
 import { detectNameAmbiguity, formatNameAmbiguityMessage } from './intent-ambiguity';
 
-export function handleAssistantMessage(message: string, draft: TaskDraft | null, tasks: Task[], reminders: Record<string, Reminder>, now = new Date()): { draft: TaskDraft | null; response: AssistantResponse } | null {
-  const edit = resolveTaskEdit(message, tasks, reminders, now);
+export function handleAssistantMessage(message: string, draft: TaskDraft | null, tasks: Task[], reminders: Record<string, Reminder>, now = new Date(), occurrences: StoredOccurrence[] = []): { draft: TaskDraft | null; response: AssistantResponse } | null {
+  if (/^(?:please\s+)?(?:what|show|list|when|which|why|how)\b/i.test(message.trim())) {
+    const answer = deterministicTaskAnswer(message, tasks, reminders, now);
+    return { draft, response: { type: answer ? 'answer' : 'clarification', message: answer ?? 'Which tasks would you like to see?' } };
+  }
+  const edit = resolveTaskEdit(message, tasks, reminders, now, occurrences);
   if (edit) return { draft: null, response: edit };
+  if (isUnmatchedCompletionReport(message)) {
+    return { draft, response: { type: 'clarification', message: 'Which existing task have you completed? Please include its full title.' } };
+  }
+  if (/^(?:please\s+)?(?:make|mark|complete|finish|move|change|reschedule|rename|cancel)\b/i.test(message.trim())) {
+    return { draft, response: { type: 'clarification', message: 'Which existing task and change do you mean? Please include its full title.' } };
+  }
   let resolution = resolveTaskDraft(message, draft, now);
   if (!resolution && !draft && /\b(tomorrow|today|tonight|next week|next weekend|saturday|sunday|monday|tuesday|wednesday|thursday|friday|every|daily|weekly)\b/i.test(message)) {
     resolution = resolveTaskDraft(`I need to ${message}`, draft, now);

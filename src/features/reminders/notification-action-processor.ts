@@ -84,7 +84,8 @@ async function processValidatedNotificationAction(
     });
     if (changed === undefined && (await getOccurrence(db, reminder.id, occurrence.key))?.status !== 'completed') return { status: 'retry', message: 'Done is being processed. Reopen LifePilot if confirmation does not appear.' };
     if (!completed && (await getOccurrence(db, reminder.id, occurrence.key))?.status !== 'completed') throw new Error('Completion could not be verified.');
-    const nextAt = nextOccurrence(reminder, task.dueAt, task.dueHasTime, now, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const advanceAfter = new Date(Math.max(now.getTime(), Date.parse(occurrence.scheduledAt)));
+    const nextAt = nextOccurrence(reminder, task.dueAt, task.dueHasTime, advanceAfter, Intl.DateTimeFormat().resolvedOptions().timeZone);
     if (nextAt) {
       const next = await ensureOccurrence(db, reminder.id, nextAt, nextAt, timestamp);
       await enableFollowupScheduling(db, reminder.id, next.key, timestamp);
@@ -112,4 +113,15 @@ async function processValidatedNotificationAction(
   if (scheduled === undefined) return { status: 'retry', message: 'Still pending was saved, but notification scheduling is not yet verified.' };
   if (!scheduled) return processed(false, 'Still pending. No further notification is scheduled under the current policy, quiet hours, daily limit, or notification permission.');
   return processed(true);
+}
+
+export async function processAssistantCompletion(db: SQLiteDatabase, taskId: string, key: string, native: FollowupNativeAdapter, now = new Date(), run: NotificationActionRun = async operation => operation()) {
+  const reminder = await getReminder(db, taskId);
+  if (!reminder || reminder.recurrence === 'once' || reminder.occurrenceKey !== key) {
+    throw new Error('This occurrence changed since the proposal. Please review it again.');
+  }
+  const result = await processNotificationAction(db, `assistant:${reminder.id}:${key}`, 'done',
+    { taskId, reminderId: reminder.id, occurrenceKey: key, policyGeneration: reminder.policyGeneration ?? 1 },
+    native, now, run);
+  if (result.status !== 'processed' && result.status !== 'already_processed') throw new Error(result.message);
 }

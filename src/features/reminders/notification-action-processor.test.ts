@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { followupTestDatabase } from './followup-test-database';
 import { ensureOccurrence, getOccurrence } from './followup-repository';
 import { FollowupNativeAdapter, FollowupRequest } from './followup-engine';
-import { processNotificationAction } from './notification-action-processor';
+import { processNotificationAction, processAssistantCompletion } from './notification-action-processor';
 import type { Reminder } from './reminder-model';
 import type { Task } from '@/features/tasks/task-model';
 
@@ -197,4 +197,22 @@ test('recurring Still pending after an edit targets the current future occurrenc
 
 });
 
+});
+
+test('assistant rejects stale occurrence proposals without completing the current occurrence', async () => {
+  const { db, native, reminders } = setup();
+  reminders.get(task.id)!.occurrence_key = at;
+  await ensureOccurrence(db, reminder.id, at, at, at);
+  await assert.rejects(processAssistantCompletion(db, task.id, '2026-11-13T09:00:00.000Z', native, now), /changed/);
+  assert.equal((await getOccurrence(db, reminder.id, at))?.status, 'pending');
+});
+test('assistant completion preserves series and repeated execution cannot complete the next occurrence', async () => {
+  const { db, native, reminders, tasks } = setup();
+  reminders.get(task.id)!.occurrence_key = at;
+  await ensureOccurrence(db, reminder.id, at, at, at);
+  await processAssistantCompletion(db, task.id, at, native, now);
+  assert.equal((await getOccurrence(db, reminder.id, at))?.status, 'completed');
+  assert.equal(tasks.get(task.id)!.status, 'active');
+  try { await processAssistantCompletion(db, task.id, at, native, now); } catch (error) { assert.match(String(error), /changed/); }
+  assert.equal((await getOccurrence(db, reminder.id, '2026-11-21T09:00:00.000Z'))?.status, 'pending');
 });

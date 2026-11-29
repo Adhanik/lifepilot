@@ -5,7 +5,7 @@ import { createTask, deleteTask, getTask, listTasks, setTaskStatus, updateTask }
 import { Task, TaskInput, TaskStatus } from './task-model';
 import { prepareTaskInput, reminderRequiresReschedule } from './task-utils';
 import { getReminder, listReminders, saveReminder, history } from '@/features/reminders/reminder-repository';
-import { cancelReminder, completeReminderOccurrence, processReminderActionInApp, processReminderNotificationResponse, reconcileReminders, scheduleReminder, snoozeReminder, verifyScheduledNotification } from '@/features/reminders/notification-service';
+import { cancelReminder, completeReminderOccurrence, processReminderActionInApp, completeAssistantOccurrence, processReminderNotificationResponse, reconcileReminders, scheduleReminder, snoozeReminder, verifyScheduledNotification } from '@/features/reminders/notification-service';
 import { settleNativeNotification } from '@/features/reminders/native-notification-timeout';
 import { getFollowupSettings, saveFollowupSettings } from '@/features/reminders/followup-repository';
 import { defaultFollowupSettings, FollowupSettings } from '@/features/reminders/followup-policy';
@@ -21,7 +21,7 @@ type TaskContextValue = {
   followupSettings: FollowupSettings;
   updateFollowupSettings: (settings: FollowupSettings) => Promise<void>;
   saveTask: (input: TaskInput, id?: string, reminder?: ReminderInput | null, newTaskId?: string) => Promise<{ taskId: string; reminderScheduled: boolean | null }>;
-  changeStatus: (id: string, status: TaskStatus) => Promise<void>;
+  changeStatus: (id: string, status: TaskStatus, occurrenceKey?: string, assistantRequest?: boolean) => Promise<void>;
   removeTask: (id: string) => Promise<void>;
   snooze: (taskId: string, option: '15m' | '1h' | 'tomorrow') => Promise<void>;
   actOnReminder: (taskId: string, action: 'done' | 'snooze15' | 'stillPending') => Promise<NotificationActionResult>;
@@ -144,9 +144,15 @@ export function TaskProvider({ children }: PropsWithChildren) {
     return { taskId, reminderScheduled };
   }, [db, reminders, refresh]);
 
-  const changeStatus = useCallback(async (id: string, status: TaskStatus) => {
+  const changeStatus = useCallback(async (id: string, status: TaskStatus, occurrenceKey?: string, assistantRequest = false) => {
     const reminder = await getReminder(db, id);
     const timestamp = new Date().toISOString();
+    if (assistantRequest && status === 'completed' && (occurrenceKey || reminder && reminder.recurrence !== 'once')) {
+      if (!occurrenceKey || !reminder || reminder.recurrence === 'once') throw new Error('The recurring occurrence changed. Please request completion again.');
+      await completeAssistantOccurrence(db, id, occurrenceKey);
+      await refresh();
+      return;
+    }
     if (status === 'completed' && reminder?.occurrenceKey && reminder.recurrence !== 'once') {
       await completeReminderOccurrence(db, reminder, timestamp);
       await refresh();
