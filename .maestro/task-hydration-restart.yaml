@@ -1,0 +1,59 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- extendedWaitUntil:
+    visible: '.*overdue · Review in Tasks'
+    timeout: 20000
+- assertNotVisible:
+    id: task-load-error
+- takeScreenshot: hydrated-home
+- tapOn:
+    id: tab-tasks
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: filter-All
+    commands:
+      - tapOn: ".*overdue · Review in Tasks"
+- tapOn:
+    id: filter-All
+- tapOn:
+    id: task-search
+- eraseText
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: section-Overdue
+    timeout: 20000
+- assertNotVisible: All clear here
+- assertNotVisible:
+    id: task-load-error
+- takeScreenshot: hydrated-tasks
+- pressKey: Home
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-tasks
+- extendedWaitUntil:
+    visible:
+      id: section-Overdue
+    timeout: 20000
+- assertNotVisible: All clear here
+- takeScreenshot: foreground-tasks

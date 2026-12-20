@@ -1,59 +1,49 @@
 import { createServer } from 'node:http';
 import { assistantResponseSchema } from '../src/features/assistant/assistant-schema';
 import { modelMessages, parseProviderContent } from './prompt';
+import { requestSchema, MAX_BODY_BYTES, MAX_OUTPUT_TOKENS, boundedResponse } from './request-policy';
 
-const port = Number(process.env.AI_GATEWAY_PORT ?? 8787);
-const requests = new Map<string, number[]>();
-const requestSchemaLimits = { message: 4000, tasks: 50 };
-
-createServer(async (req, res) => {
-  res.setHeader('Content-Type', 'application/json');
-  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ ok: true, providerConfigured: Boolean(process.env.AI_PROVIDER_URL && process.env.AI_PROVIDER_API_KEY && process.env.AI_MODEL) })); return; }
-  if (req.method !== 'POST' || req.url !== '/v1/assistant') { res.writeHead(404).end(JSON.stringify({ error: 'Not found' })); return; }
-  const key = req.socket.remoteAddress ?? 'unknown';
-  const recent = (requests.get(key) ?? []).filter((time) => time > Date.now() - 60000);
-  if (recent.length >= 20) { res.writeHead(429).end(JSON.stringify({ error: 'Too many requests. Please wait a moment.' })); return; }
-  requests.set(key, [...recent, Date.now()]);
-  let raw = '';
-  req.on('data', (chunk: Buffer) => {
-    raw += chunk.toString();
-    if (Buffer.byteLength(raw) > 64 * 1024) { res.writeHead(413).end(JSON.stringify({ error: 'Request too large' })); req.destroy(); }
-  });
-  req.on('end', async () => {
-    try {
-      const body = JSON.parse(raw);
-      if (typeof body.message !== 'string' || !body.message.trim() || body.message.length > requestSchemaLimits.message || typeof body.now !== 'string' || Number.isNaN(Date.parse(body.now)) || typeof body.timezone !== 'string' || !body.timezone || !Array.isArray(body.tasks) || body.tasks.length > requestSchemaLimits.tasks || !Array.isArray(body.history)) throw new Error('Invalid request');
-      const endpoint = process.env.AI_PROVIDER_URL;
-      const apiKey = process.env.AI_PROVIDER_API_KEY;
-      if (!endpoint || !apiKey || !process.env.AI_MODEL) { res.writeHead(503).end(JSON.stringify({ error: 'The assistant is not configured on the local gateway.' })); return; }
-      const response = await fetch(endpoint, {
-        method: 'POST', signal: AbortSignal.timeout(30000),
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: process.env.AI_MODEL, messages: modelMessages(body), temperature: 0 }),
-      });
-      if (!response.ok) {
-        const providerBody = await response.text();
-        let providerMessage = '';
-        try { const parsedBody = JSON.parse(providerBody); providerMessage = parsedBody.error?.message ?? parsedBody.message ?? ''; } catch { /* Never log raw upstream responses. */ }
-        console.warn(`AI provider request failed with upstream HTTP ${response.status}${providerMessage ? `: ${providerMessage.slice(0, 300)}` : ''}`);
-        if (response.status === 401 || response.status === 403) { res.writeHead(401).end(JSON.stringify({ error: 'Provider authentication failed. Check the LifePilot API key in backend/.env and restart the gateway.' })); return; }
-        if (response.status === 402) { res.writeHead(402).end(JSON.stringify({ error: 'The provider account has insufficient credits.' })); return; }
-        if (response.status === 429) { res.writeHead(429).end(JSON.stringify({ error: 'The provider rate limit was reached. Please wait before retrying.' })); return; }
-        if (response.status === 400 || response.status === 404 || response.status === 422) { res.writeHead(400).end(JSON.stringify({ error: `The provider rejected the model or request format${providerMessage ? `: ${providerMessage.slice(0, 300)}` : '.'}` })); return; }
-        res.writeHead(502).end(JSON.stringify({ error: `The provider returned HTTP ${response.status}. Try again later.` })); return;
-      }
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content;
-      const parsed = assistantResponseSchema.safeParse(parseProviderContent(content));
-      if (!parsed.success) { res.writeHead(502).end(JSON.stringify({ error: 'The assistant returned an invalid response. No task changes were made.' })); return; }
-      res.end(JSON.stringify(parsed.data));
-
-    } catch (error) {
-      if (res.headersSent) return;
-      console.warn('Gateway request failed:', error instanceof Error ? `${error.name}: ${error.message.slice(0, 300)}` : 'Unknown error');
-      if (error instanceof SyntaxError || (error instanceof Error && error.message === 'Invalid request')) { res.writeHead(400).end(JSON.stringify({ error: 'Invalid request' })); return; }
-      if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) { res.writeHead(504).end(JSON.stringify({ error: 'The provider timed out.' })); return; }
-      res.writeHead(502).end(JSON.stringify({ error: 'The provider could not be reached.' }));
-    }
-  });
-}).listen(port, '0.0.0.0', () => console.log(`LifePilot AI gateway listening on http://0.0.0.0:${port} (provider credentials are not logged)`));
+// Production deliberately fails closed until verified user authentication and durable
+// budget admission are integrated. A public static app token is not authentication.
+export function createGateway(options: {environment?: NodeJS.ProcessEnv; fetch?: typeof fetch; deadlineMs?: number} = {}) {
+const environment=options.environment ?? process.env;
+if (environment.NODE_ENV === 'production') throw new Error('Production gateway disabled: authenticated durable quota admission is required. See backend/RELEASE.md.');
+const endpoint=environment.AI_PROVIDER_URL;
+if(endpoint && new URL(endpoint).protocol!=='https:')throw new Error('AI provider requires HTTPS');
+const requests=new Map<string,number[]>(); let inFlight=0;
+const server=createServer(async(req,res)=>{
+  res.setHeader('Content-Type','application/json'); res.setHeader('Cache-Control','no-store');
+  const send=(status:number,error:string)=>{if(!res.destroyed&&!res.writableEnded)res.writeHead(status).end(JSON.stringify({error}));};
+  if(req.method==='GET'&&req.url==='/health'){res.end(JSON.stringify({ok:true,mode:'development'}));return;}
+  if(req.method!=='POST'||req.url!=='/v1/assistant'){send(404,'Not found');return;}
+  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']??'')){send(415,'JSON required');return;}
+  const now=Date.now();
+  for(const [key,times] of requests)if(times.every(t=>t<=now-60000))requests.delete(key);
+  const key=req.socket.remoteAddress??'unknown'; const recent=(requests.get(key)??[]).filter(t=>t>now-60000);
+  if(recent.length>=20||requests.size>=1000||inFlight>=4){send(429,'Please wait before trying again.');return;}
+  requests.set(key,[...recent,now]); inFlight++;
+  const controller=new AbortController(); const timeout=setTimeout(()=>controller.abort(),options.deadlineMs ?? 30000);
+  const disconnect=()=>{if(!res.writableEnded)controller.abort();}; res.on('close',disconnect);
+  req.on('aborted',()=>controller.abort());
+  const abortBody=()=>{if(!req.complete){send(408,'Request timed out.');req.destroy();}};
+  controller.signal.addEventListener('abort',abortBody,{once:true});
+  try {
+    const chunks:Buffer[]=[];let bytes=0;
+    for await(const chunk of req){bytes+=chunk.length;if(bytes>MAX_BODY_BYTES){send(413,'Request too large');return;}chunks.push(chunk);}
+    let body;try{body=requestSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{send(400,'Invalid request');return;}
+    const apiKey=environment.AI_PROVIDER_API_KEY;const model=environment.AI_MODEL;
+    if(!endpoint||!apiKey||!model){send(503,'Cloud assistant is unavailable. Your local tasks and reminders still work.');return;}
+    const response=await (options.fetch ?? fetch)(endpoint,{method:'POST',signal:controller.signal,headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({model,messages:modelMessages(body),temperature:0,max_tokens:MAX_OUTPUT_TOKENS})});
+    if(!response.ok){await response.body?.cancel();send(response.status===429?429:502,'Cloud assistant is temporarily unavailable. Please try again later.');return;}
+    const data=await boundedResponse(response) as {choices?:{message?:{content?:unknown}}[]};
+    const result=assistantResponseSchema.parse(parseProviderContent(data.choices?.[0]?.message?.content));
+    // Provider output cannot attach a create operation to an existing local task.
+    if(result.type==='proposal'&&result.action.type==='create_task'&&result.action.linkedTaskId)throw new Error('Invalid linked create');
+    if(!res.destroyed)res.end(JSON.stringify(result));
+  }catch{send(controller.signal.aborted?504:502,'Cloud assistant could not complete this request. No task changes were made.');}
+  finally{clearTimeout(timeout);res.off('close',disconnect);inFlight--;}
+});
+server.requestTimeout=30000;server.headersTimeout=10000;server.maxHeadersCount=30;
+return server;
+}
+if (require.main === module) createGateway().listen(Number(process.env.PORT??process.env.AI_GATEWAY_PORT??8787),process.env.AI_GATEWAY_HOST??'127.0.0.1',()=>console.log('LifePilot development gateway ready'));

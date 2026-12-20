@@ -1,0 +1,38 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: home-settings
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: home-settings
+- scrollUntilVisible:
+    element:
+      id: inspect-notifications
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: inspect-notifications
+- scrollUntilVisible:
+    element:
+      id: native-request-${INITIAL_ID}
+    direction: DOWN
+    centerElement: true
+- copyTextFrom:
+    id: native-request-${INITIAL_ID}
+- evalScript: ${output.initial = JSON.parse(maestro.copiedText); console.log('NATIVE_INITIAL ' + JSON.stringify(output.initial))}
+- assertTrue: ${output.initial.id === INITIAL_ID && output.initial.taskId === TASK_ID && output.initial.occurrenceKey === OCCURRENCE_KEY && output.initial.at === EXPECTED_INITIAL_AT && output.initial.kind === 'initial'}
+- scrollUntilVisible:
+    element:
+      id: native-request-${AUTO_ID}
+    direction: DOWN
+    centerElement: true
+- copyTextFrom:
+    id: native-request-${AUTO_ID}
+- evalScript: ${output.automatic = JSON.parse(maestro.copiedText); console.log('NATIVE_AUTOMATIC ' + JSON.stringify(output.automatic))}
+- assertTrue: ${output.automatic.id === AUTO_ID && output.automatic.taskId === TASK_ID && output.automatic.occurrenceKey === OCCURRENCE_KEY && output.automatic.at === EXPECTED_AUTO_AT && output.automatic.kind === 'automatic'}
+- takeScreenshot: native-request-diagnostics

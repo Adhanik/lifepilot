@@ -1,0 +1,85 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: home-settings
+- tapOn:
+    id: followup-mode-${MODE}
+- extendedWaitUntil:
+    visible: Saved on this device.
+    timeout: 10000
+- assertNotVisible: Settings not saved
+- takeScreenshot: settings-persisted
+- scrollUntilVisible:
+    element:
+      id: inspect-notifications
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: inspect-notifications
+- scrollUntilVisible:
+    element:
+      id: diagnostic-queue-state
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible: Diagnostics unavailable
+- copyTextFrom:
+    id: diagnostic-queue-state
+- evalScript: ${console.log('QUEUE_STATUS ' + maestro.copiedText)}
+- takeScreenshot: diagnostic-queue
+- scrollUntilVisible:
+    element:
+      id: diagnostic-active-operations
+    direction: DOWN
+- copyTextFrom:
+    id: diagnostic-active-operations
+- evalScript: ${console.log('ACTIVE_OPERATIONS ' + maestro.copiedText)}
+- takeScreenshot: diagnostic-operations
+- scrollUntilVisible:
+    element:
+      id: diagnostic-reconciliation-state
+    direction: DOWN
+    timeout: 30000
+- copyTextFrom:
+    id: diagnostic-reconciliation-state
+- assertTrue: >-
+    ${maestro.copiedText.includes('Reconciliation at capture: completed')}
+- evalScript: ${console.log('RECONCILIATION_STATUS ' + maestro.copiedText)}
+- takeScreenshot: reconciliation-completed
+- scrollUntilVisible:
+    element:
+      id: close-settings
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: close-settings
+- tapOn:
+    id: tab-tasks
+- extendedWaitUntil:
+    visible:
+      id: filter-All
+    timeout: 15000
+- tapOn:
+    id: filter-All
+- tapOn:
+    id: task-search
+- eraseText
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: section-Overdue
+    timeout: 20000
+- assertNotVisible: '.*Checking notification scheduling.*'
+- assertNotVisible:
+    id: task-load-error
+- takeScreenshot: tasks-after-inspection

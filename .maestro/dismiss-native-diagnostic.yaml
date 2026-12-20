@@ -1,0 +1,33 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+# Handle only the known unsigned Expo keychain diagnostic. A second native
+# registration callback can show the same toast after the first dismissal.
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            visible: '.*Error reading persisted.*'
+          commands:
+            - tapOn:
+                text: '.*Error reading persisted.*'
+                optional: true
+            - runFlow:
+                when:
+                  visible: '.*Error reading persisted.*'
+                commands:
+                  - extendedWaitUntil:
+                      visible: Dismiss
+                      timeout: 10000
+                  - tapOn: Dismiss
+            - runFlow:
+                when:
+                  visible: Dismiss
+                commands:
+                  - tapOn: Dismiss
+            - extendedWaitUntil:
+                notVisible: Console Error
+                timeout: 10000
+- extendedWaitUntil:
+    notVisible: '.*Error reading persisted.*'
+    timeout: 10000

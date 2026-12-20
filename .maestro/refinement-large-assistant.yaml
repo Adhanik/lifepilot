@@ -1,0 +1,18 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-assistant
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-input
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: assistant-large-corrected

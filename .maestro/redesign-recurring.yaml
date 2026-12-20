@@ -1,0 +1,129 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: quick-add
+- tapOn:
+    text: Dismiss
+    optional: true
+- tapOn:
+    id: quick-add
+    optional: true
+- tapOn:
+    id: quick-title
+- inputText: ${TASK}
+- tapOn:
+    id: quick-30m
+- tapOn:
+    id: quick-more
+- tapOn:
+    id: quick-repeat-daily
+- scrollUntilVisible:
+    element:
+      id: quick-create
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: quick-create
+- tapOn:
+    text: Allow
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: quick-saved
+    timeout: 20000
+- assertVisible: 'Reminder saved · Notification scheduled'
+- waitForAnimationToEnd
+- takeScreenshot: recurring-scheduled
+- tapOn:
+    id: quick-done
+- assertVisible:
+    id: task-${TASK}
+- tapOn:
+    id: tab-assistant
+- tapOn:
+    id: assistant-input
+- inputText: Complete ${TASK} task for today
+- tapOn:
+    id: assistant-send
+- scrollUntilVisible:
+    element:
+      text: Confirm
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: assistant-confirmation
+- tapOn: Confirm
+- extendedWaitUntil:
+    visible: Occurrence completed
+    timeout: 20000
+- tapOn:
+    text: Dismiss keyboard
+    optional: true
+- tapOn:
+    id: tab-index
+- assertNotVisible: 'Today 1'
+- scrollUntilVisible:
+    element:
+      id: task-${TASK}
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: task-${TASK}
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- inputText: ${TASK}
+- tapOn:
+    id: filter-Today
+- assertNotVisible:
+    id: task-${TASK}
+- tapOn:
+    id: filter-Upcoming
+- assertVisible:
+    id: task-${TASK}
+- tapOn:
+    id: tab-assistant
+- tapOn:
+    id: assistant-input
+- inputText: Complete ${TASK} task for today
+- tapOn:
+    id: assistant-send
+- extendedWaitUntil:
+    visible: '.*already completed.*'
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: recurring-repeat
+- tapOn:
+    text: Dismiss keyboard
+    optional: true
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    text: Dismiss
+    optional: true
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- inputText: ${TASK}
+- tapOn:
+    id: filter-Upcoming
+- assertVisible:
+    id: task-${TASK}

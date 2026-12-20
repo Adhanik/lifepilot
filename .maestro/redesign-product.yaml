@@ -1,0 +1,165 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: quick-add
+- tapOn:
+    text: Dismiss
+    optional: true
+- tapOn:
+    id: quick-add
+    optional: true
+- tapOn:
+    id: quick-title
+- inputText: ${MANUAL}
+- tapOn:
+    id: quick-keyboard-dismiss
+- tapOn:
+    id: quick-create
+    optional: true
+- assertNotVisible:
+    id: quick-saved
+- assertVisible:
+    id: quick-title
+- tapOn:
+    id: quick-30m
+- tapOn:
+    id: quick-create
+    repeat: 3
+    delay: 50
+- tapOn:
+    text: Allow
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: quick-saved
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: manual-saved
+- tapOn:
+    id: quick-done
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- inputText: ${MANUAL}
+- tapOn:
+    id: filter-Today
+- assertVisible:
+    id: task-${MANUAL}
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    text: Dismiss
+    optional: true
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- inputText: ${MANUAL}
+- tapOn:
+    id: filter-Today
+- assertVisible:
+    id: task-${MANUAL}
+- tapOn:
+    id: tab-inbox
+- tapOn:
+    id: inbox-input
+- inputText: ${INBOX}
+- tapOn:
+    id: inbox-capture
+    repeat: 3
+    delay: 50
+- assertVisible: Saved to Inbox
+- waitForAnimationToEnd
+- takeScreenshot: inbox-with-items
+- assertVisible: View ${INBOX}
+- tapOn:
+    id: schedule-${INBOX}
+- tapOn:
+    id: quick-30m
+- tapOn:
+    id: quick-tomorrow
+- tapOn:
+    id: quick-create
+- extendedWaitUntil:
+    visible:
+      id: quick-saved
+    timeout: 20000
+- tapOn:
+    id: quick-done
+- assertNotVisible:
+    id: schedule-${INBOX}
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- eraseText
+- inputText: ${INBOX}
+- tapOn:
+    id: filter-Upcoming
+- assertVisible:
+    id: task-${INBOX}
+- tapOn:
+    id: task-${INBOX}
+- waitForAnimationToEnd
+- takeScreenshot: task-details
+- tapOn:
+    id: edit-title
+- eraseText
+- inputText: ${INBOX} Edited
+- scrollUntilVisible:
+    element:
+      id: edit-save
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: edit-save
+- extendedWaitUntil:
+    visible:
+      id: task-${INBOX} Edited
+    timeout: 15000
+- tapOn:
+    id: tab-assistant
+- tapOn:
+    id: assistant-voice
+- tapOn:
+    id: voice-transcript
+- inputText: Remind me to ${VOICE} tomorrow at 5 PM
+- tapOn:
+    id: voice-keyboard-dismiss
+- tapOn:
+    id: voice-submit
+    repeat: 3
+    delay: 50
+- extendedWaitUntil:
+    visible: Reminder saved
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: voice-text-result
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- eraseText
+- inputText: ${VOICE}
+- tapOn:
+    id: filter-Upcoming
+- assertVisible:
+    id: task-${VOICE}

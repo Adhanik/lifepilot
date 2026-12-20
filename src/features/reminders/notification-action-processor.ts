@@ -1,5 +1,8 @@
+import { globalReconciliationFailure } from './followup-engine';
+import { readableSchedule } from '../tasks/date-label';
+import { getFollowupSettings, listNotificationPlans } from './followup-repository';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { getTask, setTaskStatus } from '@/features/tasks/task-repository';
+import { getTask } from '@/features/tasks/task-repository';
 import { getReminder, history, updateSchedule, enableFollowupScheduling } from './reminder-repository';
 import { ensureOccurrence } from './followup-repository';
 import { nextOccurrence } from './reminder-model';
@@ -11,6 +14,8 @@ export type NotificationAction = 'done' | 'snooze15' | 'stillPending';
 export type NotificationActionResult = {
   status: 'processed' | 'already_processed' | 'ignored' | 'retry';
   scheduled?: boolean;
+  /** No future request is required by policy and no scheduling failure occurred. */
+  noScheduleRequired?: boolean;
   message: string;
 };
 export type NotificationActionRun = <T>(operation: () => Promise<T>) => Promise<T | undefined>;
@@ -29,7 +34,7 @@ export async function processNotificationAction(
   identity: ActionableNotificationIdentity, native: FollowupNativeAdapter,
   now = new Date(), run: NotificationActionRun = async (operation) => operation(),
 ): Promise<NotificationActionResult> {
-  return serializeOccurrenceAction(`${identity.reminderId}:${identity.occurrenceKey}`, () => processValidatedNotificationAction(db, requestId, action, identity, native, now, run));
+  return serializeOccurrenceAction(identity.reminderId, async () => (await run(() => processValidatedNotificationAction(db, requestId, action, identity, native, now, async operation => operation()))) ?? { status: 'retry', message: 'This action is still being processed. Reopen LifePilot to check its status.' });
 }
 
 async function processValidatedNotificationAction(
@@ -37,7 +42,8 @@ async function processValidatedNotificationAction(
   identity: ActionableNotificationIdentity, native: FollowupNativeAdapter,
   now: Date, run: NotificationActionRun,
 ): Promise<NotificationActionResult> {
-  if (await hasNotificationEvent(db, requestId, action)) {
+  const alreadyProcessed = await hasNotificationEvent(db, requestId, action);
+  if (alreadyProcessed && action !== 'done') {
     return { status: 'already_processed', message: 'This notification action was already processed.' };
   }
   const task = await getTask(db, identity.taskId);
@@ -46,17 +52,21 @@ async function processValidatedNotificationAction(
     return { status: 'ignored', message: 'This reminder is no longer available. No changes were made.' };
   }
   const occurrence = await getOccurrence(db, reminder.id, identity.occurrenceKey);
-  if (!occurrence || occurrence.scheduledAt !== identity.occurrenceKey) {
+  if (!occurrence || occurrence.scheduledAt !== identity.occurrenceKey || (reminder.occurrenceKey && reminder.occurrenceKey !== identity.occurrenceKey && !(action === 'done' && occurrence.status === 'completed'))) {
     return { status: 'ignored', message: 'This reminder occurrence is no longer current. No changes were made.' };
+  }
+  // An intentional reopen must not allow an old, already-claimed Done to complete it again.
+  if (alreadyProcessed && occurrence.status !== 'completed') {
+    return { status: 'already_processed', message: 'This notification action was already processed.' };
   }
   // A policy edit must not invalidate a legitimate completion for the same occurrence.
   if (action !== 'done' && identity.policyGeneration !== (reminder.policyGeneration ?? 1)) {
     return { status: 'ignored', message: 'This reminder schedule has changed. Review the current reminder in LifePilot.' };
   }
-  if (occurrence.status === 'completed') {
+  if (occurrence.status === 'completed' && action !== 'done') {
     return { status: 'ignored', message: 'This occurrence is already complete. No changes were made.' };
   }
-  if (task.status === 'completed') {
+  if (task.status === 'completed' && action !== 'done') {
     return { status: 'ignored', message: 'This task is already complete. No changes were made.' };
   }
   const timestamp = now.toISOString();
@@ -69,10 +79,14 @@ async function processValidatedNotificationAction(
   };
 
   if (action === 'done') {
+    if (occurrence.status === 'completed' && (alreadyProcessed || reminder.occurrenceKey !== occurrence.key)) {
+      await completeFollowupOccurrence(db, reminder.id, occurrence.key, native, timestamp, async operation => operation());
+      return { status: 'already_processed', message: 'This occurrence is complete. Notification cleanup is verified.' };
+    }
     if (reminder.recurrence === 'once') {
       const changed = await run(async () => {
         await completeFollowupOccurrence(db, reminder.id, occurrence.key, native, timestamp, async (operation) => operation());
-        await setTaskStatus(db, task.id, 'completed', timestamp);
+        await updateSchedule(db, reminder.id, null, null, null);
       });
       if (changed === undefined && (await getOccurrence(db, reminder.id, occurrence.key))?.status !== 'completed') return { status: 'retry', message: 'Done is being processed. Reopen LifePilot if confirmation does not appear.' };
       if ((await getTask(db, task.id))?.status !== 'completed') throw new Error('Completion could not be verified.');
@@ -84,7 +98,7 @@ async function processValidatedNotificationAction(
     });
     if (changed === undefined && (await getOccurrence(db, reminder.id, occurrence.key))?.status !== 'completed') return { status: 'retry', message: 'Done is being processed. Reopen LifePilot if confirmation does not appear.' };
     if (!completed && (await getOccurrence(db, reminder.id, occurrence.key))?.status !== 'completed') throw new Error('Completion could not be verified.');
-    const advanceAfter = new Date(Math.max(now.getTime(), Date.parse(occurrence.scheduledAt)));
+    const advanceAfter = new Date(occurrence.scheduledAt);
     const nextAt = nextOccurrence(reminder, task.dueAt, task.dueHasTime, advanceAfter, Intl.DateTimeFormat().resolvedOptions().timeZone);
     if (nextAt) {
       const next = await ensureOccurrence(db, reminder.id, nextAt, nextAt, timestamp);
@@ -101,8 +115,8 @@ async function processValidatedNotificationAction(
     const scheduled = await run(() => snoozeFollowupWithAdapter(db, reminder, task, until, native, now, async (operation) => operation(), occurrence.key));
     if (scheduled === undefined) return { status: 'retry', message: 'Snooze is being processed. Notification delivery is not yet verified.' };
     if (!scheduled) return { status: 'retry', scheduled: false, message: 'The snooze notification could not be scheduled, so the snooze was not saved. Check notification permission and try again.' };
-    const requestId = `followup:${reminder.id}:${occurrence.key}:snooze`;
-    await updateSchedule(db, reminder.id, until, requestId, until);
+    const requestId = (await getOccurrence(db, reminder.id, occurrence.key))?.notificationId ?? null;
+    await updateSchedule(db, reminder.id, occurrence.scheduledAt, requestId, until);
     return processed(true);
   }
   const scheduled = await run(async () => {
@@ -111,8 +125,9 @@ async function processValidatedNotificationAction(
     return result;
   });
   if (scheduled === undefined) return { status: 'retry', message: 'Still pending was saved, but notification scheduling is not yet verified.' };
-  if (!scheduled) return processed(false, 'Still pending. No further notification is scheduled under the current policy, quiet hours, daily limit, or notification permission.');
-  return processed(true);
+  const result = await processed(!!scheduled, await pendingActionFeedback(db, { ...reminder, occurrenceKey: occurrence.key }, native, now));
+  const failed = (await listNotificationPlans(db)).some(p => p.reminderId === reminder.id && p.occurrenceKey === occurrence.key && p.state === 'failed' && new Date(p.at) > now);
+  return { ...result, noScheduleRequired: !scheduled && !failed && !globalReconciliationFailure(db) && await native.permissionGranted() };
 }
 
 export async function processAssistantCompletion(db: SQLiteDatabase, taskId: string, key: string, native: FollowupNativeAdapter, now = new Date(), run: NotificationActionRun = async operation => operation()) {
@@ -124,4 +139,20 @@ export async function processAssistantCompletion(db: SQLiteDatabase, taskId: str
     { taskId, reminderId: reminder.id, occurrenceKey: key, policyGeneration: reminder.policyGeneration ?? 1 },
     native, now, run);
   if (result.status !== 'processed' && result.status !== 'already_processed') throw new Error(result.message);
+}
+
+
+export async function pendingActionFeedback(db: SQLiteDatabase, reminder: import('./reminder-model').Reminder, native: FollowupNativeAdapter, now: Date): Promise<string> {
+  if (!await native.permissionGranted()) return 'Task remains pending. Notifications are disabled; enable them in Settings to receive reminders.';
+  const settings = await getFollowupSettings(db);
+  const mode = reminder.followupMode ?? settings.mode;
+  const next = (await native.pending()).filter(r => r.reminderId === reminder.id && r.occurrenceKey === reminder.occurrenceKey && new Date(r.at) > now).sort((a,b) => a.at.localeCompare(b.at))[0];
+  if (next) return `Still pending. ${next.kind === 'snooze' ? 'Snoozed until' : next.kind === 'automatic' ? 'Next follow-up' : 'Next reminder'} ${readableSchedule(next.at, true, now)}.`;
+  if (globalReconciliationFailure(db)) return 'Task remains pending, but the next notification could not be scheduled. Reconciliation has not completed successfully; try again.';
+  if (mode === 'gentle') return 'Task remains pending. Automatic follow-ups are disabled.';
+  const plans = (await listNotificationPlans(db)).filter(p => p.reminderId === reminder.id && p.occurrenceKey === reminder.occurrenceKey);
+  if (plans.some(p => p.state === 'failed' && new Date(p.at) > now)) return 'Task remains pending, but the next notification could not be scheduled. Check notification permission and try again.';
+  const occurrence = reminder.occurrenceKey ? await getOccurrence(db, reminder.id, reminder.occurrenceKey) : null;
+  if (mode === 'balanced' && occurrence && occurrence.automaticDelivered >= 1) return 'Task remains pending. The single automatic follow-up has already elapsed; no additional follow-up is scheduled.';
+  return 'Task remains pending. No additional follow-up is scheduled within the current limit or notification availability.';
 }

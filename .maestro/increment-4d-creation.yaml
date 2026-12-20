@@ -1,0 +1,63 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: quick-add
+- tapOn:
+    id: quick-title
+- inputText: ${TASK}
+- tapOn:
+    id: quick-30m
+- tapOn:
+    id: quick-more
+- scrollUntilVisible:
+    element:
+      id: quick-followup-balanced
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: quick-followup-default
+- tapOn:
+    id: quick-followup-balanced
+- takeScreenshot: creation-balanced
+- scrollUntilVisible:
+    element:
+      id: quick-create
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: quick-create
+    repeat: 3
+    delay: 50
+- extendedWaitUntil:
+    visible:
+      id: quick-saved
+    timeout: 20000
+- assertVisible: 'Reminder saved · Notification scheduled'
+- takeScreenshot: scheduled
+- tapOn:
+    id: quick-done
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: filter-All
+- tapOn:
+    id: task-search
+- eraseText
+- inputText: ${TASK}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: '^View ${TASK}$'
+    direction: DOWN
+    centerElement: true
+- assertVisible: '^View ${TASK}$'

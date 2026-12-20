@@ -1,66 +1,120 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { Button, Card, EmptyState, Screen, SectionHeader } from '@/components/ui';
-import { TaskCard } from '@/features/tasks/components/TaskCard';
-import { useTasks } from '@/features/tasks/TaskContext';
-import { groupTasks } from '@/features/tasks/task-utils';
-import { colors, radii, spacing, typography } from '@/theme';
-
+import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
+import {
+  Card,
+  EmptyState,
+  Screen,
+  SectionHeader,
+  Button,
+} from "@/components/ui";
+import { IconButton } from "@/components/ui/IconButton";
+import { QuickAddButton } from "@/components/ui/QuickAddButton";
+import { TaskCard } from "@/features/tasks/components/TaskCard";
+import { useTasks } from "@/features/tasks/TaskContext";
+import { groupTasks } from "@/features/tasks/task-utils";
+import { colors, typography } from "@/theme";
 export default function HomeScreen() {
-  const { tasks, reminders, error } = useTasks();
+  const { tasks, reminders, error, loadState, retryLoad } = useTasks();
   const groups = groupTasks(tasks, reminders);
-  const active = tasks.filter((task) => task.status !== 'completed');
-  const focus = [...groups.overdue, ...groups.today];
-  const nextUp = groups.unscheduled.slice(0, 3);
-  const upcoming = groups.upcoming.slice(0, 3);
-
+  const now = new Date();
   return (
-    <Screen eyebrow="YOUR DAY, AT A GLANCE" title="Good morning." description="A little clarity goes a long way. Here’s what deserves your attention.">
-      <Card muted style={styles.summaryCard}>
-        <View style={styles.pilotMark}><Ionicons name="navigate" size={22} color={colors.primary} /></View>
-        <Text style={styles.summaryTitle}>Make space for what matters.</Text>
-        <View style={styles.summaryStats}>
-          <View><Text style={styles.statNumber}>{active.length}</Text><Text style={styles.statLabel}>ACTIVE</Text></View>
-          <View style={styles.statDivider} /><View><Text style={styles.statNumber}>{groups.today.length}</Text><Text style={styles.statLabel}>DUE TODAY</Text></View>
-          <View style={styles.statDivider} /><View><Text style={styles.statNumber}>{groups.overdue.length}</Text><Text style={styles.statLabel}>OVERDUE</Text></View>
+    <Screen
+      title={
+        now.getHours() < 12
+          ? "Good morning."
+          : now.getHours() < 18
+            ? "Good afternoon."
+            : "Good evening."
+      }
+      eyebrow={now.toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      })}
+      action={
+        <IconButton
+          icon="settings-outline"
+          label="Settings"
+          testID="home-settings"
+          onPress={() => router.navigate("/settings/preferences")}
+        />
+      }
+      floating={<QuickAddButton />}
+    >
+      {loadState === "loading" ? <Text testID="task-load-pending" style={typography.bodySmall}>Loading saved tasks…</Text> : null}
+      <Card
+        style={{
+          backgroundColor: colors.primarySoft,
+          borderWidth: 0,
+          gap: 8,
+          padding: 14,
+          marginBottom: 16,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={typography.subheading}>What’s on your mind?</Text>
+            <Pressable
+              testID="home-type"
+              accessibilityRole="button"
+              accessibilityLabel="Type to Assistant"
+              onPress={() => router.push("/assistant")}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ ...typography.bodySmall, color: colors.text }}>
+                Type a message →
+              </Text>
+            </Pressable>
+          </View>
+          <IconButton
+            icon="mic"
+            label="Speak to LifePilot"
+            testID="home-voice"
+            onPress={() => router.navigate("/voice")}
+          />
         </View>
       </Card>
-      <View style={styles.section}><SectionHeader title="Today’s focus" detail={`${focus.length} ${focus.length === 1 ? 'item' : 'items'}`} />
-        <View style={styles.list}>{focus.map((task) => <TaskCard key={task.id} task={task} />)}</View>
-        {!focus.length && !error ? <EmptyState title="You’re clear for today" description="Tasks due today will appear here. You can also capture something without a deadline." /> : null}
+      {groups.overdue.length ? (
+        <View style={{ marginBottom: 20 }}>
+          <Button
+            label={`${groups.overdue.length} overdue · Review in Tasks`}
+            variant="secondary"
+            onPress={() => router.push("/tasks")}
+          />
+        </View>
+      ) : null}
+      <SectionHeader title="Today" detail={loadState === "loading" || loadState === "error" ? "Not yet verified" : `${groups.today.length} left`} />
+      <View style={{ gap: 8, marginTop: 12 }}>
+        {groups.today.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            today={groups.today.some((t) => t.id === task.id)}
+          />
+        ))}
       </View>
-      <View style={styles.section}><SectionHeader title="Next up" detail={`${upcoming.length + nextUp.length} shown · Tasks shows all`} />
-        <Button label="See all upcoming" variant="secondary" onPress={() => router.push('/tasks')} />
-        <View style={styles.list}>{[...upcoming, ...nextUp].map((task) => <TaskCard key={task.id} task={task} />)}</View>
-        {!nextUp.length && !upcoming.length ? <Text style={typography.bodySmall}>No upcoming tasks yet.</Text> : null}
+      {!groups.today.length && (loadState === "loaded" || loadState === "empty") ? (
+        <EmptyState
+          title="A little breathing room"
+          description="Your reminders for today will appear here."
+        />
+      ) : null}
+      <View style={{ marginTop: 20, gap: 12 }}>
+        <SectionHeader title="Upcoming" detail="Next on your list" />
+        {groups.upcoming.slice(0, 4).map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            today={groups.today.some((t) => t.id === task.id)}
+          />
+        ))}
+        {!groups.upcoming.length && (loadState === "loaded" || loadState === "empty") ? (
+          <Text style={typography.bodySmall}>
+            Nothing scheduled yet. Add a reminder whenever you’re ready.
+          </Text>
+        ) : null}
       </View>
-      {error ? <EmptyState title="Tasks unavailable" description={error} icon="alert-circle-outline" /> : null}
-      <Button label="New task" onPress={() => router.push('/tasks/new')} style={styles.newButton} />
+      {error ? <View testID="task-load-error"><EmptyState title="Tasks unavailable" description={error} /><Button testID="task-load-retry" label="Retry loading tasks" onPress={retryLoad} /></View> : null}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  newButton: { marginTop: spacing.xxl },
-  summaryCard: { padding: spacing.xl, gap: spacing.md },
-  summaryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pilotMark: { width: 44, height: 44, borderRadius: radii.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  summaryTitle: { ...typography.heading, fontSize: 24, lineHeight: 30, maxWidth: 280, marginTop: spacing.sm },
-  summaryText: { ...typography.body, color: colors.textSecondary },
-  summaryStats: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg, marginTop: spacing.sm },
-  statNumber: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.primary },
-  statLabel: { ...typography.label, fontSize: 9, marginTop: spacing.xs },
-  statDivider: { width: 1, height: 32, backgroundColor: colors.border },
-  section: { marginTop: spacing.xxl, gap: spacing.md },
-  list: { gap: spacing.md },
-  itemRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  itemCheck: { width: 22, height: 22, borderRadius: radii.pill, borderWidth: 1.5, borderColor: colors.border },
-  itemContent: { flex: 1, gap: spacing.xs },
-  itemMeta: { marginBottom: spacing.sm },
-  routineCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  routineIcon: { width: 44, height: 44, borderRadius: radii.md, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  routineContent: { flex: 1, gap: spacing.xs },
-  previewNote: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.xxl, paddingHorizontal: spacing.sm },
-  previewText: { ...typography.caption, flex: 1 },
-});

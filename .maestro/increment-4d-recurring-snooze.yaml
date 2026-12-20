@@ -1,0 +1,186 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- waitForAnimationToEnd
+- tapOn:
+    id: quick-add
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: quick-title
+    commands:
+      - tapOn:
+          id: quick-add
+- extendedWaitUntil:
+    visible:
+      id: quick-title
+    timeout: 15000
+- tapOn:
+    id: quick-title
+- inputText: ${TASK}
+- tapOn:
+    id: quick-30m
+- copyTextFrom:
+    id: quick-resolved
+- evalScript: |
+    ${output.months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; output.parts = maestro.copiedText.match(/(\d{1,2}) ([A-Za-z]{3}) (\d{4})/); output.nextDay = new Date(Number(output.parts[3]), output.months.indexOf(output.parts[2]), Number(output.parts[1]) + 1); output.time = maestro.copiedText.replace(/\s+/g, ' ').match(/\d{1,2}:\d{2} [AP]M/)[0]}
+- tapOn:
+    id: quick-more
+- tapOn:
+    id: quick-repeat-daily
+- scrollUntilVisible:
+    element:
+      id: quick-followup-balanced
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: quick-followup-default
+- tapOn:
+    id: quick-followup-balanced
+- takeScreenshot: creation-balanced
+- scrollUntilVisible:
+    element:
+      id: quick-create
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: quick-create
+    repeat: 3
+    delay: 50
+- extendedWaitUntil:
+    visible:
+      id: quick-saved
+    timeout: 20000
+- extendedWaitUntil:
+    visible: 'Reminder saved · Notification scheduled'
+    timeout: 15000
+- takeScreenshot: scheduled
+- tapOn:
+    id: quick-done
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- eraseText
+- inputText: ${TASK}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: '^View ${TASK}$'
+    direction: DOWN
+    centerElement: true
+- assertVisible: '^View ${TASK}$'
+
+- tapOn:
+    id: task-${TASK}
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: close-task-form
+    commands:
+      - tapOn:
+          id: task-${TASK}
+- extendedWaitUntil:
+    visible:
+      id: close-task-form
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: reminder-snooze15
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: reminder-snooze15
+- extendedWaitUntil:
+    visible: 'Snoozed for 15 minutes.'
+    timeout: 15000
+- tapOn: OK
+- copyTextFrom:
+    id: reminder-next-time
+- assertTrue: ${maestro.copiedText.includes('Snoozed until')}
+- takeScreenshot: recurring-snoozed
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- eraseText
+- inputText: ${TASK}
+- tapOn:
+    id: task-${TASK}
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: close-task-form
+    commands:
+      - tapOn:
+          id: task-${TASK}
+- extendedWaitUntil:
+    visible:
+      id: close-task-form
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: reminder-snooze15
+    direction: DOWN
+    centerElement: true
+- copyTextFrom:
+    id: reminder-next-time
+- assertTrue: ${maestro.copiedText.includes('Snoozed until')}
+- tapOn:
+    id: reminder-done
+- extendedWaitUntil:
+    visible: 'Done. This occurrence is complete.'
+    timeout: 15000
+- tapOn: OK
+- copyTextFrom:
+    id: reminder-next-time
+- evalScript: |
+    ${output.now = new Date(); output.tomorrow = new Date(output.now.getFullYear(), output.now.getMonth(), output.now.getDate()+1); output.nextLabel = output.nextDay.toDateString() === output.tomorrow.toDateString() ? 'Tomorrow' : output.nextDay.toDateString() === output.now.toDateString() ? 'Today' : output.nextDay.getDate() + ' ' + output.months[output.nextDay.getMonth()]}
+- assertTrue: ${maestro.copiedText.includes(output.nextLabel) && maestro.copiedText.replace(/\s+/g, ' ').includes(output.time) && !maestro.copiedText.includes('Snoozed')}
+- assertVisible:
+    id: reminder-occurrence-changed
+- assertNotVisible:
+    id: reminder-done
+- takeScreenshot: next-occurrence-no-stale-snooze
+- extendedWaitUntil:
+    notVisible: '.*time for this task.*'
+    timeout: 15000
+- tapOn:
+    id: close-task-form
+- waitForAnimationToEnd
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 15000
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: filter-Today
+- assertNotVisible:
+    id: task-${TASK}
+- tapOn:
+    id: filter-Upcoming
+- assertVisible:
+    id: task-${TASK}

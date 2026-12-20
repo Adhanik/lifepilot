@@ -1,65 +1,158 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text, View } from 'react-native';
-import { Badge, Card, Screen, SectionHeader } from '@/components/ui';
-import { colors, radii, spacing, typography } from '@/theme';
-
-const intentions = [
-  { title: 'Plan a weekend outdoors', note: 'Make time to recharge.', icon: 'trail-sign-outline', tone: 'green' as const },
-  { title: 'Learn a new recipe', note: 'Something simple for a weeknight.', icon: 'restaurant-outline', tone: 'orange' as const },
-  { title: 'Reconnect with an old friend', note: 'No schedule needed yet.', icon: 'people-outline', tone: 'green' as const },
-] as const;
-
+import { useRef, useState } from "react";
+import { router } from "expo-router";
+import {
+  Alert,
+  Keyboard,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useSQLiteContext } from "expo-sqlite";
+import { Screen, Card, Button, EmptyState } from "@/components/ui";
+import { useTasks } from "@/features/tasks/TaskContext";
+import { quickReminderInput } from "@/features/tasks/quick-reminder";
+import { listTasks } from "@/features/tasks/task-repository";
+import { duplicateRequiringConfirmation } from "@/features/assistant/duplicate-detection";
+import { colors, typography } from "@/theme";
 export default function InboxScreen() {
+  const { tasks, error, saveTask } = useTasks();
+  const db = useSQLiteContext();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const gate = useRef(false);
+  const items = tasks.filter((t) => !t.dueAt && t.status !== "completed");
+  async function capture(value = text, allowDuplicate = false) {
+    if (gate.current || !value.trim()) return;
+    gate.current = true;
+    setBusy(true);
+    setFeedback("");
+    try {
+      const input = quickReminderInput(value, null, false, false, "once", true);
+      const duplicate =
+        !allowDuplicate &&
+        duplicateRequiringConfirmation(await listTasks(db), input.task, false);
+      if (duplicate) {
+        Alert.alert("A similar task exists", duplicate.task.title, [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Review existing",
+            onPress: () => router.push(`/tasks/${duplicate.task.id}`),
+          },
+          {
+            text: "Create separately",
+            onPress: () => void capture(value, true),
+          },
+        ]);
+        return;
+      }
+      await saveTask(
+        input.task,
+        undefined,
+        null,
+        `capture-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      );
+      setText("");
+      setFeedback("Saved to Inbox");
+      Keyboard.dismiss();
+    } catch (e) {
+      setFeedback(
+        e instanceof Error ? e.message : "Could not save. Try again.",
+      );
+    } finally {
+      gate.current = false;
+      setBusy(false);
+    }
+  }
   return (
-    <Screen eyebrow="A HOME FOR POSSIBILITIES" title="Life Inbox" description="Not everything needs a deadline. Keep intentions here until the time feels right.">
-      <Card muted style={styles.captureCard}>
-        <View style={styles.captureIcon}>
-          <Ionicons name="add" size={24} color={colors.primary} />
-        </View>
-        <View style={styles.captureText}>
-          <Text style={typography.subheading}>What’s on your mind?</Text>
-          <Text style={typography.bodySmall}>Capture will be available soon.</Text>
-        </View>
-      </Card>
-
-      <View style={styles.section}>
-        <SectionHeader title="Unscheduled intentions" detail="3 ideas" />
-        <View style={styles.list}>
-          {intentions.map((item) => (
-            <Card key={item.title}>
-              <View style={styles.intentionRow}>
-                <View style={styles.intentionIcon}>
-                  <Ionicons name={item.icon} size={22} color={colors.primary} />
-                </View>
-                <View style={styles.intentionContent}>
-                  <Text style={typography.subheading}>{item.title}</Text>
-                  <Text style={[typography.bodySmall, styles.note]}>{item.note}</Text>
-                  <Badge label="SOMEDAY" tone={item.tone} />
-                </View>
-              </View>
-            </Card>
-          ))}
-        </View>
+    <Screen title="Inbox" description="Capture now. Find a time later.">
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          backgroundColor: colors.surface,
+          borderRadius: 12,
+          padding: 6,
+        }}
+      >
+        <TextInput
+          testID="inbox-input"
+          accessibilityLabel="Capture a thought"
+          placeholder="Something to remember…"
+          placeholderTextColor={colors.textTertiary}
+          value={text}
+          onChangeText={setText}
+          editable={!busy}
+          maxLength={200}
+          returnKeyType="done"
+          onSubmitEditing={() => void capture()}
+          style={{ ...typography.body, flex: 1, padding: 8, minHeight: 44 }}
+        />
+        <Pressable
+          testID="inbox-capture"
+          accessibilityRole="button"
+          accessibilityLabel="Save to Inbox"
+          accessibilityState={{ disabled: busy || !text.trim() }}
+          disabled={busy || !text.trim()}
+          onPress={() => void capture()}
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            backgroundColor: colors.primarySoft,
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: busy || !text.trim() ? 0.5 : 1,
+          }}
+        >
+          <Ionicons name="add" size={23} color={colors.text} />
+        </Pressable>
       </View>
-
-      <View style={styles.footer}>
-        <Ionicons name="leaf-outline" size={20} color={colors.primary} />
-        <Text style={[typography.caption, styles.footerText]}>Sample intentions only. Your personal Life Inbox arrives with local persistence.</Text>
+      {feedback ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          testID="inbox-feedback"
+          style={{ ...typography.caption, marginTop: 8 }}
+        >
+          {feedback}
+        </Text>
+      ) : null}
+      <View style={{ gap: 8, marginTop: 16 }}>
+        {items.map((t) => (
+          <Card key={t.id} style={{ padding: 12, gap: 4 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${t.title}`}
+              onPress={() => router.push(`/tasks/${t.id}`)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={typography.subheading}>{t.title}</Text>
+            </Pressable>
+            <Button
+              label="Schedule reminder"
+              testID={`schedule-${t.title}`}
+              variant="secondary"
+              onPress={() =>
+                router.push({
+                  pathname: "/tasks/new",
+                  params: { taskId: t.id },
+                })
+              }
+            />
+          </Card>
+        ))}
       </View>
+      {!items.length ? (
+        <EmptyState
+          title="A little space for your thoughts"
+          description="Capture something above. Give it a time when you’re ready."
+          icon="file-tray-outline"
+        />
+      ) : null}
+      {error ? <Text style={{ color: colors.accent }}>{error}</Text> : null}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  captureCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderStyle: 'dashed', borderWidth: 1, borderColor: colors.border },
-  captureIcon: { width: 44, height: 44, borderRadius: radii.pill, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  captureText: { flex: 1, gap: spacing.xs },
-  section: { marginTop: spacing.xxl, gap: spacing.md },
-  list: { gap: spacing.md },
-  intentionRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  intentionIcon: { width: 44, height: 44, borderRadius: radii.md, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  intentionContent: { flex: 1, gap: spacing.xs },
-  note: { marginBottom: spacing.sm },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xxl, paddingHorizontal: spacing.sm },
-  footerText: { flex: 1 },
-});

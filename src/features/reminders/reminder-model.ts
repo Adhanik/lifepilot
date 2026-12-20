@@ -13,6 +13,12 @@ export type Reminder = {
   weekdays: number[]; // JavaScript weekday values: Sunday=0 through Saturday=6.
   timezone: string;
   nextAt: string | null;
+  notificationReason?: string;
+  notificationRefreshing?: boolean;
+  notificationVerification?: "verified" | "unverified" | "stale";
+  notificationVerifiedAt?: string;
+  nextNotificationAt?: string | null;
+  nextNotificationKind?: 'initial' | 'automatic' | 'snooze' | null;
   notificationId: string | null;
   status: 'scheduled' | 'unscheduled' | 'disabled';
   snoozedUntil: string | null;

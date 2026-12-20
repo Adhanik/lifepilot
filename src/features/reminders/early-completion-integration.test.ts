@@ -45,7 +45,7 @@ for(const hour of [21,23]) test('Vit D completion, persistence and scheduling at
  assert.equal((await getOccurrence(db,'r',due))?.status,'completed');
  assert.equal((await getReminder(db,'vit'))?.nextAt,next);
  assert.equal(requests.filter(r=>r.occurrenceKey===due).length,0);
- assert.equal(requests.filter(r=>r.occurrenceKey===next).length,1);
+ assert.equal(requests.filter(r=>r.occurrenceKey===next && r.kind==='initial').length,1);
  connection.sql.close();
  connection=connect(path);db=connection.db;
  const task=(await getTask(db,'vit'))!, reminder=(await getReminder(db,'vit'))!;
@@ -69,13 +69,13 @@ for(const hour of [21,23]) test('Vit D completion, persistence and scheduling at
  assert.ok(!deterministicTaskAnswer('What tasks do I have today?',[task],{vit:reminder},now)?.includes('Vit D'));
  await assert.rejects(processAssistantCompletion(db,'vit',due,native,now),/changed/);
  await recoverRecurringOccurrence(db,reminder,task,native,now);
- assert.equal(requests.filter(r=>r.occurrenceKey===next).length,1);
+ assert.equal(requests.filter(r=>r.occurrenceKey===next && r.kind==='initial').length,1);
  assert.equal((await getOccurrence(db,'r',next))?.status,'pending');
  // Simulate the persisted pointer left behind by the previous early-completion bug.
  await db.runAsync('UPDATE reminders SET next_at = ?, occurrence_key = ? WHERE id = ?',due,due,'r');
  await recoverRecurringOccurrence(db,(await getReminder(db,'vit'))!,task,native,now);
  assert.equal((await getReminder(db,'vit'))?.nextAt,next);
- assert.equal(requests.filter(r=>r.occurrenceKey===next).length,1);
+ assert.equal(requests.filter(r=>r.occurrenceKey===next && r.kind==='initial').length,1);
 
  connection.sql.close();
 });

@@ -28,9 +28,11 @@ test('restart preserves a pending occurrence and never duplicates scheduling', a
   const { native, requests, schedules } = adapter();
   assert.equal(await reconcileFollowupWithAdapter(db, reminder, task, native, now), true);
   const first = { ...requests[0] };
+  const original = requests.map(request => ({ ...request }));
   assert.equal(await reconcileFollowupWithAdapter(db, reminder, task, native, now), true);
-  assert.deepEqual(requests, [first]);
-  assert.equal(schedules(), 1);
+  assert.deepEqual(requests, original);
+  assert.deepEqual(requests.map(r => r.kind), ['initial','automatic']);
+  assert.equal(schedules(), 2);
   assert.equal(first.kind, 'initial');
   assert.equal(reminder.notificationId, 'legacy-preserved');
 });
@@ -42,7 +44,7 @@ test('failed native scheduling clears unverified metadata and retry recovers', a
   assert.equal(failing.requests.length, 0);
   const recovered = adapter();
   assert.equal(await reconcileFollowupWithAdapter(db, reminder, task, recovered.native, now), true);
-  assert.equal(recovered.requests.length, 1);
+  assert.deepEqual(recovered.requests.map(r => r.kind), ['initial','automatic']);
 });
 
 test('repeated snoozes preserve explicit time and create one request', async () => {
@@ -50,8 +52,9 @@ test('repeated snoozes preserve explicit time and create one request', async () 
   const { native, requests, schedules } = adapter();
   const until = '2026-11-13T22:30:00.000Z';
   await Promise.all([snoozeFollowupWithAdapter(db, reminder, task, until, native, now), snoozeFollowupWithAdapter(db, reminder, task, until, native, now)]);
-  assert.equal(schedules(), 1);
-  assert.equal(requests.length, 1);
+  assert.equal(schedules(), 2);
+  assert.equal(requests.filter(r => r.kind === 'snooze').length, 1);
+  assert.equal(requests.filter(r => r.kind === 'automatic').length, 1);
   assert.equal(requests[0].at, until);
   assert.equal(requests[0].kind, 'snooze');
 });
@@ -72,25 +75,27 @@ test('recovery records due initial delivery once and schedules at most one balan
   const { native, requests, schedules } = adapter();
   const due = new Date('2026-11-14T09:00:00.000Z');
   await reconcileFollowupWithAdapter(db, reminder, task, native, now);
-  requests.splice(0);
+  requests.splice(0, 1);
   await recoverFollowupDeliveries(db, native, due);
   await recoverFollowupDeliveries(db, native, due);
   await reconcileFollowupWithAdapter(db, reminder, task, native, due);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].kind, 'automatic');
-  assert.equal(requests[0].at, '2026-11-14T10:00:00.000Z');
+  assert.equal(requests[0].at, '2026-11-14T09:30:00.000Z');
   assert.equal(schedules(), 2);
 });
-test('persistent daily limit includes initial and automatic deliveries across tasks', async () => {
+test('automatic daily limit excludes initial reminders', async () => {
   const { db } = followupTestDatabase();
   await saveFollowupSettings(db, { ...defaultFollowupSettings, mode: 'persistent', dailyNotificationLimit: 1 });
   const { native, requests } = adapter();
   const due = new Date('2026-11-14T09:00:00.000Z');
   await reconcileFollowupWithAdapter(db, { ...reminder, followupMode: null }, task, native, now);
-  requests.splice(0);
+  requests.splice(0, 1);
   await recoverFollowupDeliveries(db, native, due);
   await reconcileFollowupWithAdapter(db, { ...reminder, followupMode: null }, task, native, due);
-  assert.equal(requests.length, 0);
+  assert.equal(requests.filter(r=>r.at.slice(0,10)==='2026-11-14').length, 1);
+  assert.equal(requests.length,2); // Tomorrow is budgeted independently, before native admission.
+  assert.equal(requests[0].kind, 'automatic');
 });
 test('permission denial leaves task data and does not schedule', async () => {
   const { db } = followupTestDatabase();
@@ -103,7 +108,7 @@ test('gentle schedules the initial notification but never an automatic follow-up
   const { db } = followupTestDatabase();
   const { native, requests, schedules } = adapter();
   await reconcileFollowupWithAdapter(db, { ...reminder, followupMode: 'gentle' }, task, native, now);
-  requests.splice(0);
+  requests.splice(0, 1);
   const due = new Date('2026-11-14T09:00:00.000Z');
   await recoverFollowupDeliveries(db, native, due);
   await reconcileFollowupWithAdapter(db, { ...reminder, followupMode: 'gentle' }, task, native, due);
@@ -126,7 +131,7 @@ test('settings changes replace automatic follow-ups once and preserve other requ
   const { native, requests, schedules } = adapter();
   const due = new Date('2026-11-14T09:00:00.000Z');
   await reconcileFollowupWithAdapter(db, reminder, task, native, now);
-  requests.splice(0);
+  requests.splice(0, 1);
   await recoverFollowupDeliveries(db, native, due);
   await reconcileFollowupWithAdapter(db, reminder, task, native, due);
   const other = { ...requests[0], identifier: 'other', reminderId: 'other-reminder', occurrenceKey: 'other' };
@@ -134,7 +139,7 @@ test('settings changes replace automatic follow-ups once and preserve other requ
   await saveFollowupSettings(db, { ...defaultFollowupSettings, quietHours: { start: '09:30', end: '12:00', timezone: 'UTC' } });
   await reconcileFollowupWithAdapter(db, reminder, task, native, due);
   await reconcileFollowupWithAdapter(db, reminder, task, native, due);
-  assert.deepEqual(requests.map((request) => request.identifier).sort(), ['followup:r1:2026-11-14T09:00:00.000Z:automatic', 'other'].sort());
+  assert.deepEqual(requests.map((request) => request.identifier).sort(), ['followup:r1:2026-11-14T09:00:00.000Z:automatic:2026-11-14T12:00:00.000Z', 'other'].sort());
   assert.equal(requests.find((request) => request.reminderId === reminder.id)?.at, '2026-11-14T12:00:00.000Z');
   assert.equal(schedules(), 3);
 });
@@ -143,7 +148,7 @@ test('per-task gentle override cancels automatic follow-up after settings change
   const { native, requests } = adapter();
   const due = new Date('2026-11-14T09:00:00.000Z');
   await reconcileFollowupWithAdapter(db, reminder, task, native, now);
-  requests.splice(0);
+  requests.splice(0, 1);
   await recoverFollowupDeliveries(db, native, due);
   await reconcileFollowupWithAdapter(db, reminder, task, native, due);
   await reconcileFollowupWithAdapter(db, { ...reminder, followupMode: 'gentle' }, task, native, due);
@@ -156,6 +161,7 @@ test('native scheduling failure after recurring Done recovers on restart without
   const currentAt = '2026-11-20T04:57:00.000Z'; // 10:27 AM in Kolkata.
   const daily: Reminder = { ...reminder, recurrence: 'daily', nextAt: currentAt, occurrenceKey: currentAt };
   await ensureOccurrence(db, reminder.id, currentAt, currentAt, '2026-11-19T04:00:00.000Z');
+  await completeFollowupOccurrence(db, reminder.id, currentAt, failing.native, '2026-11-20T05:00:00.000Z');
   const nextAt = '2026-11-21T05:57:00.000Z'; // 11:27 AM next day after the edit.
   const edited: Task = { ...task, dueAt: nextAt };
   const failed = await recoverRecurringOccurrence(db, daily, edited, failing.native, new Date('2026-11-20T05:30:00.000Z'));
@@ -163,12 +169,15 @@ test('native scheduling failure after recurring Done recovers on restart without
   assert.equal(failing.requests.length, 0);
   const recoveredAdapter = adapter();
   const recovered = await recoverRecurringOccurrence(db, failed, edited, recoveredAdapter.native, new Date('2026-11-20T05:31:00.000Z'));
+  await reconcileFollowupWithAdapter(db, recovered, edited, recoveredAdapter.native, new Date('2026-11-20T05:31:00.000Z'));
   assert.equal(recovered.nextAt, nextAt);
-  assert.equal(recoveredAdapter.requests.length, 1);
+  assert.equal(recoveredAdapter.requests.filter(r => r.kind === 'initial').length, 1);
+  assert.equal(recoveredAdapter.requests.filter(r => r.kind === 'automatic').length, 1);
   assert.equal(recoveredAdapter.requests[0].at, nextAt);
   assert.equal(recoveredAdapter.requests[0].kind, 'initial');
   await recoverRecurringOccurrence(db, recovered, edited, recoveredAdapter.native, new Date('2026-11-20T05:32:00.000Z'));
-  assert.equal(recoveredAdapter.requests.length, 1);
+  assert.equal(recoveredAdapter.requests.filter(r => r.kind === 'initial').length, 1);
+  assert.equal(recoveredAdapter.requests.filter(r => r.kind === 'automatic').length, 1);
 });
 
 test('19 November restart advances completed 18 November daily occurrence without deleting history', async () => {
@@ -183,8 +192,24 @@ test('19 November restart advances completed 18 November daily occurrence withou
   const current = await recoverRecurringOccurrence(db, daily, dailyTask, native, new Date('2026-11-19T03:00:00.000Z'));
   assert.equal(current.nextAt, '2026-11-19T03:50:00.000Z');
   assert.equal(current.occurrenceKey, current.nextAt);
-  assert.equal(requests.length, 1); assert.equal(requests[0].occurrenceKey, current.nextAt);
+  assert.equal(requests.filter(r => r.kind === 'initial').length, 1); assert.equal(requests[0].occurrenceKey, current.nextAt);
+  assert.equal(requests.filter(r => r.kind === 'automatic').length, 1);
   const historical = await getOccurrence(db, reminder.id, oldAt);
   assert.equal(historical?.status, 'completed');
   assert.equal(historical?.completedAt, '2026-11-18T04:00:00.000Z');
+});
+
+test('pending recurring occurrence avoids unnecessary native enumeration',async()=>{
+ const {db}=followupTestDatabase();const r={...reminder,occurrenceKey:at};await ensureOccurrence(db,r.id,at,at,now.toISOString());
+ const {native}=adapter();native.pending=async()=>{throw Error('unnecessary native read');};
+ assert.deepEqual(await recoverRecurringOccurrence(db,r,task,native,now,async op=>op(),true),r);
+});
+test('cached existing requests are still checked by final native verification',async()=>{
+ const {db}=followupTestDatabase();const {native,requests}=adapter();const r={...reminder,followupMode:'gentle' as const};
+ await reconcileFollowupWithAdapter(db,r,task,native,now);assert.equal(requests.length,1);
+ let reads=0;const original=native.pending;
+ // Determine pass read count on the unchanged schedule; then remove at its final read.
+ native.pending=async()=>{reads++;return original();};await reconcileFollowupWithAdapter(db,r,task,native,now);const finalRead=reads;reads=0;
+ native.pending=async()=>{reads++;if(reads===finalRead)requests.splice(0);return original();};
+ assert.equal(await reconcileFollowupWithAdapter(db,r,task,native,now),false);
 });

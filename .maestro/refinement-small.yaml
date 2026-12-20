@@ -1,0 +1,75 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: home-settings
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- waitForAnimationToEnd
+- takeScreenshot: home
+- tapOn:
+    id: tab-tasks
+- extendedWaitUntil:
+    visible:
+      id: task-search
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: tasks
+- tapOn:
+    id: tab-inbox
+- extendedWaitUntil:
+    visible:
+      id: inbox-input
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: inbox
+- tapOn:
+    id: tab-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-input
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: assistant
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: quick-add
+- tapOn:
+    id: quick-keyboard-dismiss
+- waitForAnimationToEnd
+- takeScreenshot: quick-add
+- scrollUntilVisible:
+    element:
+      id: quick-unscheduled
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: quick-unscheduled
+- takeScreenshot: quick-actions
+- tapOn:
+    id: quick-close
+- tapOn:
+    id: home-voice
+- waitForAnimationToEnd
+- takeScreenshot: voice
+- tapOn:
+    id: voice-close
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: home-settings
+- waitForAnimationToEnd
+- takeScreenshot: settings
+- tapOn:
+    id: close-settings
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: home

@@ -1,0 +1,34 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-tasks
+- tapOn:
+    id: task-search
+- inputText: LPRefineBirch
+- tapOn:
+    id: filter-All
+- assertNotVisible:
+    id: reopen-LPRefineBirch
+- tapOn:
+    id: section-Completed
+- assertVisible:
+    id: reopen-LPRefineBirch
+- tapOn:
+    id: section-Completed
+- assertNotVisible:
+    id: reopen-LPRefineBirch
+- tapOn:
+    id: filters-more
+- tapOn:
+    id: filter-Completed
+- assertVisible:
+    id: reopen-LPRefineBirch
+- takeScreenshot: completed-filter

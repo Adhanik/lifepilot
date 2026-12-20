@@ -1,0 +1,62 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: home-settings
+- assertVisible: '.*Changes save automatically.*'
+- tapOn:
+    id: followup-advanced
+- scrollUntilVisible:
+    element:
+      id: quiet-start
+    direction: DOWN
+- tapOn:
+    id: quiet-start
+- scrollUntilVisible:
+    element:
+      id: quiet-picker-done
+    direction: DOWN
+- tapOn:
+    id: quiet-picker-done
+- scrollUntilVisible:
+    element:
+      id: settings-save-status-bottom
+    direction: DOWN
+- extendedWaitUntil:
+    visible: Saved automatically.
+    timeout: 30000
+- assertNotVisible:
+    id: quiet-picker-done
+- scrollUntilVisible:
+    element:
+      id: followup-test-toggle
+    direction: DOWN
+- assertVisible: Enable accelerated follow-ups
+- tapOn:
+    id: followup-test-toggle
+- extendedWaitUntil:
+    visible: 'Testing override enabled.*'
+    timeout: 30000
+- takeScreenshot: accelerated-native-requests
+- waitForAnimationToEnd
+- tapOn: Disable accelerated follow-ups
+- extendedWaitUntil:
+    visible: 'Testing override disabled.*'
+    timeout: 30000
+- assertVisible: Enable accelerated follow-ups
+- takeScreenshot: normal-policy-restored
+- scrollUntilVisible:
+    element:
+      id: close-settings
+    direction: UP
+- tapOn:
+    id: close-settings

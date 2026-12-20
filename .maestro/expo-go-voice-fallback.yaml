@@ -1,0 +1,21 @@
+appId: host.exp.Exponent
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- openLink: exp://127.0.0.1:8092
+- tapOn:
+    text: '^Open$'
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: home-voice
+- tapOn:
+    id: voice-start
+- assertVisible: 'Voice needs the LifePilot iOS development build. Expo Go can still send typed messages.'
+- takeScreenshot: expo-go-fallback

@@ -10,8 +10,8 @@ export type FollowupSettings = {
 };
 
 export const defaultFollowupSettings: FollowupSettings = {
-  mode: 'balanced', balancedIntervalMinutes: 60, persistentIntervalMinutes: 120,
-  dailyNotificationLimit: 3, quietHours: { start: '22:00', end: '08:00', timezone: 'UTC' },
+  mode: 'balanced', balancedIntervalMinutes: 30, persistentIntervalMinutes: 30,
+  dailyNotificationLimit: 10, quietHours: { start: '22:00', end: '08:00', timezone: 'UTC' },
 };
 
 export type FollowupOccurrence = {
@@ -19,7 +19,7 @@ export type FollowupOccurrence = {
   now: string;
   completed: boolean;
   automaticDelivered: number;
-  /** Initial plus automatic notifications already delivered today. Manual snoozes are excluded. */
+  /** Elapsed automatic attempts today, not confirmed deliveries. Initials and snoozes are excluded. */
   deliveredToday: number;
 };
 
@@ -59,10 +59,12 @@ export function nextAutomaticFollowup(
   const initial = new Date(occurrence.initialAt);
   const now = new Date(occurrence.now);
   if (Number.isNaN(initial.getTime()) || Number.isNaN(now.getTime())) return null;
-  const interval = override?.intervalMinutes ?? (mode === 'balanced' ? settings.balancedIntervalMinutes : settings.persistentIntervalMinutes);
+  const interval = occurrence.automaticDelivered === 0 || mode === 'balanced'
+    ? settings.balancedIntervalMinutes
+    : override?.intervalMinutes ?? settings.persistentIntervalMinutes;
   const requested = new Date(Math.max(initial.getTime(), now.getTime()) + interval * 60000);
   const next = adjustForQuietHours(requested, settings.quietHours);
-  if (mode === 'persistent') {
+  {
     const previousDay = localDay(now, settings.quietHours.timezone);
     const nextDay = localDay(next, settings.quietHours.timezone);
     const delivered = previousDay === nextDay ? occurrence.deliveredToday : 0;
@@ -78,8 +80,10 @@ function minutes(value: string): number {
 }
 
 type WallParts = { year: number; month: number; day: number; hour: number; minute: number };
+const wallFormatters = new Map<string, Intl.DateTimeFormat>();
 function zonedParts(date: Date, timezone: string): WallParts {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(date);
+  if(!wallFormatters.has(timezone))wallFormatters.set(timezone,new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }));
+  const parts = wallFormatters.get(timezone)!.formatToParts(date);
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return { year: Number(value.year), month: Number(value.month), day: Number(value.day), hour: Number(value.hour), minute: Number(value.minute) };
 }
@@ -90,7 +94,7 @@ function localDay(date: Date, timezone: string): string {
 function zonedDateToUtc(parts: WallParts, timezone: string): Date {
   const wallTimestamp = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
   const candidates = new Set<number>();
-  for (let offset = -14; offset <= 14; offset++) candidates.add(wallTimestamp - offset * 3600000);
+  for (let offset = -14; offset <= 14; offset += 0.25) candidates.add(wallTimestamp - offset * 3600000);
   const exact = [...candidates].filter((timestamp) => wallTimestampOf(new Date(timestamp), timezone) === wallTimestamp).sort((a, b) => a - b);
   if (exact.length) return new Date(exact[0]);
   // A DST-skipped local time resolves to the next valid instant.
@@ -105,4 +109,10 @@ function zonedDateToUtc(parts: WallParts, timezone: string): Date {
 function wallTimestampOf(date: Date, timezone: string): number {
   const actual = zonedParts(date, timezone);
   return Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute);
+}
+
+/** Next local calendar boundary, including DST/half-hour zones. */
+export function nextLocalDayStart(at: Date, timezone: string): Date {
+  const wall=zonedParts(at,timezone);const next=new Date(Date.UTC(wall.year,wall.month-1,wall.day+1));
+  return zonedDateToUtc({year:next.getUTCFullYear(),month:next.getUTCMonth()+1,day:next.getUTCDate(),hour:0,minute:0},timezone);
 }

@@ -1,9 +1,17 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text } from 'react-native';
-import { Card } from './Card';
-import { colors, spacing, typography } from '@/theme';
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { StyleSheet, Text } from "react-native";
+import { Card } from "./Card";
+import { colors, spacing, typography } from "@/theme";
 
-export function EmptyState({ title, description, icon = 'checkmark-circle-outline' }: { title: string; description: string; icon?: keyof typeof Ionicons.glyphMap }) {
+export function EmptyState({
+  title,
+  description,
+  icon = "checkmark-circle-outline",
+}: {
+  title: string;
+  description: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
   return (
     <Card muted style={styles.card}>
       <Ionicons name={icon} size={30} color={colors.primary} />
@@ -14,6 +22,6 @@ export function EmptyState({ title, description, icon = 'checkmark-circle-outlin
 }
 
 const styles = StyleSheet.create({
-  card: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
-  description: { ...typography.bodySmall, textAlign: 'center' },
+  card: { alignItems: "center", gap: spacing.sm, padding: spacing.lg },
+  description: { ...typography.bodySmall, textAlign: "center" },
 });

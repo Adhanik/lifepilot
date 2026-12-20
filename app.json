@@ -28,8 +28,21 @@
       "expo-router",
       "expo-sqlite",
       "@react-native-community/datetimepicker",
-      ["expo-notifications", { "enableRemoteNotifications": false, "enableBackgroundRemoteNotifications": false }],
-      "expo-status-bar"
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false,
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      "expo-status-bar",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "LifePilot uses your microphone to transcribe reminders on this device. Audio is not saved.",
+          "speechRecognitionPermission": "LifePilot uses on-device speech recognition for reminders."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

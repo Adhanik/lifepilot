@@ -30,7 +30,8 @@ test('duplicate Done delivery is durable and preserves a future recurrence', asy
   const second = await processNotificationAction(db, 'request-1', 'done', identity, native, now);
   assert.equal(first.status, 'processed'); assert.equal(second.status, 'already_processed');
   assert.equal((await getOccurrence(db, reminder.id, at))?.status, 'completed');
-  assert.deepEqual(requests.map((request) => request.identifier), ['future']);
+  assert.deepEqual(requests.filter(r => r.kind === 'initial').map(r => r.identifier), ['future']);
+  assert.equal(requests.filter(r => r.kind === 'automatic').length, 1);
   assert.equal(events.size, 1);
 });
 
@@ -63,7 +64,7 @@ test('Still pending preserves incomplete occurrence and applies automatic policy
   await ensureOccurrence(db, reminder.id, at, at, now.toISOString());
   const result = await processNotificationAction(db, 'request-3', 'stillPending', identity, native, now);
   assert.equal(result.scheduled, true); assert.equal(requests[0].kind, 'automatic');
-  assert.equal(requests[0].at, '2026-11-14T10:00:00.000Z');
+  assert.equal(requests[0].at, '2026-11-14T09:30:00.000Z');
   assert.equal(occurrences.get(`${reminder.id}:${at}`)?.status, 'pending'); assert.equal(tasks.get(task.id)?.due_at, at);
 });
 
@@ -138,12 +139,13 @@ test('a queued operation timeout leaves an incomplete action unclaimed for retry
   const result = await processNotificationAction(db, 'queued', 'done', identity, native, now, async () => undefined);
   assert.equal(result.status, 'retry'); assert.equal(events.size, 0);
   assert.equal((await getOccurrence(db, reminder.id, at))?.status, 'pending');
+});
 
 test('in-app Snooze updates the visible reminder summary only after scheduling', async () => {
   const { db, native, reminders, tasks } = setup();
   await ensureOccurrence(db, reminder.id, at, at, now.toISOString());
   await processNotificationAction(db, 'inapp:t1:2026-11-14T09:00:00.000Z', 'snooze15', identity, native, now);
-  assert.equal(reminders.get(task.id)?.next_at, '2026-11-14T09:15:00.000Z');
+  assert.equal(reminders.get(task.id)?.next_at, at); // Snooze changes delivery time, not recurrence identity.
   assert.equal(reminders.get(task.id)?.snoozed_until, '2026-11-14T09:15:00.000Z');
   assert.equal(tasks.get(task.id)?.due_at, at);
 });
@@ -155,6 +157,7 @@ test('repeated in-app Still pending uses one durable action and preserves incomp
   await processNotificationAction(db, requestId, 'stillPending', identity, native, now);
   assert.equal((await processNotificationAction(db, requestId, 'stillPending', identity, native, now)).status, 'already_processed');
   assert.equal(tasks.get(task.id)?.status, 'active'); assert.equal(events.size, 1);
+});
 
 test('concurrent Done and Snooze cannot reverse completion or schedule a stale reminder', async () => {
   const { db, native, events, requests } = setup();
@@ -174,9 +177,9 @@ test('recurring Done creates and schedules exactly the next occurrence', async (
   const result = await processNotificationAction(db, 'next', 'done', identity, native, now);
   assert.equal(result.scheduled, true);
   assert.equal(reminders.get(task.id)?.next_at, '2026-11-21T09:00:00.000Z');
-  assert.equal(requests.length, 1); assert.equal(requests[0].occurrenceKey, '2026-11-21T09:00:00.000Z');
+  assert.deepEqual(requests.map(r => r.kind), ['initial','automatic']); assert.equal(requests[0].occurrenceKey, '2026-11-21T09:00:00.000Z');
   await processNotificationAction(db, 'next', 'done', identity, native, now);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 });
 
 test('recurring Still pending after an edit targets the current future occurrence, not completed history', async () => {
@@ -194,10 +197,6 @@ test('recurring Still pending after an edit targets the current future occurrenc
   assert.equal(events.size, 2);
 });
 
-
-});
-
-});
 
 test('assistant rejects stale occurrence proposals without completing the current occurrence', async () => {
   const { db, native, reminders } = setup();

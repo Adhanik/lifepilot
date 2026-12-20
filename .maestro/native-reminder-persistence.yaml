@@ -1,0 +1,129 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    arguments:
+      disableOnboarding: "1"
+      disableFab: "1"
+- tapOn:
+    text: "^Open$"
+    optional: true
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-assistant
+    timeout: 60000
+- tapOn:
+    id: tab-assistant
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-assistant
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: assistant-input
+    timeout: 20000
+- tapOn:
+    id: assistant-input
+- inputText: Remind me to ${TASK_TITLE} tomorrow
+- tapOn:
+    id: assistant-send
+- tapOn:
+    text: "^Dismiss keyboard$"
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: "^reminder-date-${TASK_TITLE}$"
+    direction: DOWN
+- tapOn:
+    id: "^reminder-date-${TASK_TITLE}$"
+- extendedWaitUntil:
+    visible:
+      id: reminder-picker-done
+    timeout: 10000
+- tapOn:
+    id: reminder-picker-done
+- copyTextFrom:
+    id: "^reminder-date-value-${TASK_TITLE}$"
+- evalScript: ${output.selectedDate = maestro.copiedText; output.selectedDateLabel = maestro.copiedText.match(/(\d{1,2})\s+([A-Za-z]{3})/).slice(1).join(' ')}
+- scrollUntilVisible:
+    element:
+      id: "^reminder-time-${TASK_TITLE}$"
+    direction: DOWN
+- tapOn:
+    id: "^reminder-time-${TASK_TITLE}$"
+- extendedWaitUntil:
+    visible:
+      id: reminder-picker-done
+    timeout: 10000
+- tapOn:
+    id: reminder-picker-done
+- copyTextFrom:
+    id: "^reminder-time-value-${TASK_TITLE}$"
+- evalScript: ${output.selectedTime = maestro.copiedText}
+- scrollUntilVisible:
+    element:
+      id: "^reminder-create-${TASK_TITLE}$"
+    direction: DOWN
+    visibilityPercentage: 60
+- tapOn:
+    id: "^reminder-create-${TASK_TITLE}$"
+    repeat: 3
+    delay: 50
+- tapOn:
+    id: close-task-form
+    optional: true
+- extendedWaitUntil:
+    visible: Reminder saved
+    timeout: 45000
+- tapOn:
+    id: tab-tasks
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- assertVisible: "^View ${TASK_TITLE}$"
+- assertVisible:
+    id: "^task-${TASK_TITLE}$"
+- copyTextFrom:
+    id: "^task-due-${TASK_TITLE}$"
+- assertTrue: ${maestro.copiedText.includes(output.selectedDateLabel) && maestro.copiedText.includes(output.selectedTime)}
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+    arguments:
+      disableOnboarding: "1"
+      disableFab: "1"
+- tapOn:
+    text: "^Open$"
+    optional: true
+- tapOn:
+    text: "^Open$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 60000
+- tapOn:
+    id: tab-tasks
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-tasks
+- scrollUntilVisible:
+    element:
+      text: "^View ${TASK_TITLE}$"
+    direction: DOWN
+- assertVisible: "^View ${TASK_TITLE}$"
+- assertVisible:
+    id: "^task-${TASK_TITLE}$"
+- copyTextFrom:
+    id: "^task-due-${TASK_TITLE}$"
+- assertTrue: ${maestro.copiedText.includes(output.selectedDateLabel) && maestro.copiedText.includes(output.selectedTime)}
+

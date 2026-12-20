@@ -14,7 +14,7 @@ export type StoredOccurrence = ReminderOccurrence & {
   initialDeliveredAt: string | null;
   lastDeliveryAt: string | null;
 };
-type SettingsRow = { followup_mode: FollowupMode; balanced_interval_minutes: number; persistent_interval_minutes: number; daily_notification_limit: number; quiet_start: string; quiet_end: string; timezone: string };
+type SettingsRow = { followup_mode: FollowupMode; balanced_interval_minutes: number; persistent_interval_minutes: number; daily_notification_limit: number; automatic_daily_limit?: number; quiet_start: string; quiet_end: string; timezone: string };
 type OccurrenceRow = { id: string; reminder_id: string; occurrence_key: string; scheduled_at: string; status: 'pending' | 'completed'; completed_at: string | null; auto_followups_delivered: number; auto_followups_scheduled: number; next_followup_at: string | null; notification_id: string | null; notification_kind: 'initial' | 'automatic' | 'snooze' | null; snoozed_until: string | null; initial_delivered_at: string | null; last_delivery_at: string | null };
 
 export async function getFollowupSettings(db: SQLiteDatabase): Promise<FollowupSettings> {
@@ -24,11 +24,11 @@ export async function getFollowupSettings(db: SQLiteDatabase): Promise<FollowupS
     await saveFollowupSettings(db, settings);
     return settings;
   }
-  return { mode: row.followup_mode, balancedIntervalMinutes: row.balanced_interval_minutes, persistentIntervalMinutes: row.persistent_interval_minutes, dailyNotificationLimit: row.daily_notification_limit, quietHours: { start: row.quiet_start, end: row.quiet_end, timezone: row.timezone } };
+  return { mode: row.followup_mode, balancedIntervalMinutes: 30, persistentIntervalMinutes: row.persistent_interval_minutes, dailyNotificationLimit: row.automatic_daily_limit ?? row.daily_notification_limit, quietHours: { start: row.quiet_start, end: row.quiet_end, timezone: row.timezone === 'device' ? Intl.DateTimeFormat().resolvedOptions().timeZone : row.timezone } };
 }
 
 export async function saveFollowupSettings(db: SQLiteDatabase, settings: FollowupSettings): Promise<void> {
-  await db.runAsync(`INSERT INTO app_settings (id, followup_mode, balanced_interval_minutes, persistent_interval_minutes, daily_notification_limit, quiet_start, quiet_end, timezone) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET followup_mode = excluded.followup_mode, balanced_interval_minutes = excluded.balanced_interval_minutes, persistent_interval_minutes = excluded.persistent_interval_minutes, daily_notification_limit = excluded.daily_notification_limit, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, timezone = excluded.timezone`, settings.mode, settings.balancedIntervalMinutes, settings.persistentIntervalMinutes, settings.dailyNotificationLimit, settings.quietHours.start, settings.quietHours.end, settings.quietHours.timezone);
+  await db.runAsync(`INSERT INTO app_settings (id, followup_mode, balanced_interval_minutes, persistent_interval_minutes, automatic_daily_limit, quiet_start, quiet_end, timezone) VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET followup_mode = excluded.followup_mode, balanced_interval_minutes = excluded.balanced_interval_minutes, persistent_interval_minutes = excluded.persistent_interval_minutes, automatic_daily_limit = excluded.automatic_daily_limit, quiet_start = excluded.quiet_start, quiet_end = excluded.quiet_end, timezone = excluded.timezone`, settings.mode, settings.balancedIntervalMinutes, settings.persistentIntervalMinutes, settings.dailyNotificationLimit, settings.quietHours.start, settings.quietHours.end, settings.quietHours.timezone);
 }
 
 export async function ensureOccurrence(db: SQLiteDatabase, reminderId: string, key: string, scheduledAt: string, timestamp: string): Promise<StoredOccurrence> {
@@ -47,7 +47,8 @@ export async function setOccurrenceSchedule(db: SQLiteDatabase, id: string, next
 export async function updateOccurrenceSchedule(db: SQLiteDatabase, occurrence: StoredOccurrence, nextAt: string | null, notificationId: string | null, timestamp: string, snooze = false): Promise<void> {
   await db.runAsync(`UPDATE reminder_occurrences SET next_followup_at = ?, notification_id = ?, snoozed_until = CASE WHEN ? THEN ? ELSE snoozed_until END, auto_followups_scheduled = auto_followups_scheduled + ?, updated_at = ? WHERE id = ?`, nextAt, notificationId, snooze ? 1 : 0, nextAt, nextAt && !snooze ? 1 : 0, timestamp, occurrence.id);
 }
-export async function markOccurrenceDelivery(db: SQLiteDatabase, occurrence: StoredOccurrence, kind: 'initial' | 'automatic', timestamp: string): Promise<void> {
+/** Legacy *_delivered columns count elapsed scheduling attempts conservatively, not confirmed OS delivery. */
+export async function markOccurrenceElapsed(db: SQLiteDatabase, occurrence: StoredOccurrence, kind: 'initial' | 'automatic', timestamp: string): Promise<void> {
   await db.runAsync(`UPDATE reminder_occurrences SET initial_delivered_at = CASE WHEN ? = 'initial' THEN COALESCE(initial_delivered_at, ?) ELSE initial_delivered_at END, last_delivery_at = ?, auto_followups_delivered = auto_followups_delivered + ?, next_followup_at = NULL, notification_id = NULL, notification_kind = NULL, updated_at = ? WHERE id = ?`, kind, timestamp, timestamp, kind === 'automatic' ? 1 : 0, timestamp, occurrence.id);
 }
 export async function completeStoredOccurrence(db: SQLiteDatabase, id: string, timestamp: string): Promise<boolean> {
@@ -80,4 +81,19 @@ export async function listReminderIdsWithOccurrences(db: SQLiteDatabase): Promis
 }
 export async function listPendingOccurrenceRequests(db: SQLiteDatabase): Promise<{ reminderId: string; key: string; notificationId: string }[]> {
   return (await db.getAllAsync<{ reminder_id: string; occurrence_key: string; notification_id: string }>("SELECT reminder_id, occurrence_key, notification_id FROM reminder_occurrences WHERE notification_id IS NOT NULL")).map((row) => ({ reminderId: row.reminder_id, key: row.occurrence_key, notificationId: row.notification_id }));
+}
+
+export type NotificationPlan = {
+  identifier: string; reminderId: string; occurrenceKey: string;
+  kind: 'initial' | 'automatic' | 'snooze'; at: string;
+  state: 'planned' | 'scheduled' | 'elapsed' | 'cancelled' | 'failed'; policyKey: string;
+};
+export async function listNotificationPlans(db: SQLiteDatabase): Promise<NotificationPlan[]> {
+  return (await db.getAllAsync<any>('SELECT * FROM notification_requests')).map(row => ({ identifier: row.identifier, reminderId: row.reminder_id, occurrenceKey: row.occurrence_key, kind: row.kind, at: row.scheduled_at, state: row.state, policyKey: row.policy_key }));
+}
+export async function saveNotificationPlan(db: SQLiteDatabase, plan: NotificationPlan): Promise<void> {
+  await db.runAsync(`INSERT INTO notification_requests (identifier, reminder_id, occurrence_key, kind, scheduled_at, state, policy_key) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(identifier) DO UPDATE SET scheduled_at = excluded.scheduled_at, state = excluded.state, policy_key = excluded.policy_key`, plan.identifier, plan.reminderId, plan.occurrenceKey, plan.kind, plan.at, plan.state, plan.policyKey);
+}
+export async function setNotificationPlanState(db: SQLiteDatabase, identifier: string, state: NotificationPlan['state']): Promise<void> {
+  await db.runAsync('UPDATE notification_requests SET state = ? WHERE identifier = ?', state, identifier);
 }

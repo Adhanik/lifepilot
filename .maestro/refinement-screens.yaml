@@ -1,0 +1,76 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- tapOn:
+    text: Dismiss
+    optional: true
+- tapOn:
+    id: tab-index
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: home-settings
+- waitForAnimationToEnd
+- takeScreenshot: settings
+- tapOn:
+    id: close-settings
+- extendedWaitUntil:
+    visible:
+      id: tab-tasks
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: home
+- tapOn:
+    id: tab-tasks
+- extendedWaitUntil:
+    visible:
+      id: task-search
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: tasks
+- tapOn:
+    id: tab-inbox
+- extendedWaitUntil:
+    visible:
+      id: inbox-input
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: inbox
+- tapOn:
+    id: tab-assistant
+- extendedWaitUntil:
+    visible:
+      id: assistant-input
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: assistant
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: quick-add
+- tapOn:
+    id: quick-30m
+- waitForAnimationToEnd
+- takeScreenshot: quick-add
+- tapOn:
+    id: quick-close
+- tapOn:
+    id: home-voice
+- waitForAnimationToEnd
+- takeScreenshot: voice
+- tapOn:
+    id: voice-transcript
+- inputText: Remind me to review my notes tomorrow at 5 PM
+- tapOn:
+    id: voice-keyboard-dismiss
+- assertVisible: Make it sound like you
+- waitForAnimationToEnd
+- takeScreenshot: voice-review
+- tapOn:
+    id: voice-close

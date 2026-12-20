@@ -1,0 +1,27 @@
+appId: com.amitdhanik.lifepilot.dev
+---
+- stopApp
+- launchApp:
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 60000
+- runFlow: dismiss-native-diagnostic.yaml
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: home-settings
+- scrollUntilVisible:
+    element:
+      id: cloud-ai-consent
+    direction: DOWN
+    timeout: 30000
+- assertVisible: Enable cloud AI
+- tapOn:
+    id: cloud-ai-consent
+- assertVisible: Allow cloud AI data sharing?
+- tapOn: Not now
+- assertVisible: Enable cloud AI
+- takeScreenshot: cloud-consent-cancelled

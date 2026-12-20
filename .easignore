@@ -1,0 +1,27 @@
+node_modules/
+.git/
+.local/
+.expo/
+ios/
+android/
+dist/
+web-build/
+.env
+.env.*
+backend/.env
+backend/.env.*
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+.DS_Store
+
+# Native builds do not need historical reports or backend development files.
+**/*.md
+/backend/

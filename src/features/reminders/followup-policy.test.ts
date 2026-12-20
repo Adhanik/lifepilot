@@ -9,7 +9,7 @@ const occurrence: FollowupOccurrence = { initialAt: '2026-11-14T09:00:00Z', now:
 test('gentle has no automatic follow-up but balanced has exactly one', () => {
   assert.equal(nextAutomaticFollowup(occurrence, { ...settings, mode: 'gentle' }), null);
   const first = nextAutomaticFollowup(occurrence, settings);
-  assert.equal(first?.toISOString(), '2026-11-14T10:00:00.000Z');
+  assert.equal(first?.toISOString(), '2026-11-14T09:30:00.000Z');
   assert.equal(nextAutomaticFollowup({ ...occurrence, automaticDelivered: 1 }, settings), null);
 });
 
@@ -18,17 +18,17 @@ test('completion and per-task gentle override suppress automatic follow-ups', ()
   assert.equal(nextAutomaticFollowup(occurrence, { ...settings, mode: 'persistent' }, { mode: 'gentle' }), null);
 });
 
-test('persistent limit includes initial and automatic notifications, not manual snoozes', () => {
+test('automatic limit excludes initial reminders and manual snoozes', () => {
   const persistent = { ...settings, mode: 'persistent' as const, persistentIntervalMinutes: 60, dailyNotificationLimit: 3 };
-  assert.equal(nextAutomaticFollowup(occurrence, persistent)?.toISOString(), '2026-11-14T10:00:00.000Z');
+  assert.equal(nextAutomaticFollowup(occurrence, persistent)?.toISOString(), '2026-11-14T09:30:00.000Z');
   assert.equal(nextAutomaticFollowup({ ...occurrence, deliveredToday: 3 }, persistent), null);
-  assert.equal(nextAutomaticFollowup({ ...occurrence, deliveredToday: 0 }, persistent)?.toISOString(), '2026-11-14T10:00:00.000Z');
+  assert.equal(nextAutomaticFollowup({ ...occurrence, deliveredToday: 0 }, persistent)?.toISOString(), '2026-11-14T09:30:00.000Z');
 });
 
 test('daily delivery resets on the next local day without carrying a backlog', () => {
   const persistent = { ...settings, mode: 'persistent' as const, dailyNotificationLimit: 1 };
   const late = { ...occurrence, now: '2026-11-15T12:00:00Z', deliveredToday: 0 };
-  assert.equal(nextAutomaticFollowup(late, persistent)?.toISOString(), '2026-11-15T14:00:00.000Z');
+  assert.equal(nextAutomaticFollowup(late, persistent)?.toISOString(), '2026-11-15T12:30:00.000Z');
 });
 
 test('overnight and same-day quiet hours defer once to their end', () => {
