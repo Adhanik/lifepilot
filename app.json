@@ -42,7 +42,8 @@
           "microphonePermission": "LifePilot uses your microphone to transcribe reminders on this device. Audio is not saved.",
           "speechRecognitionPermission": "LifePilot uses on-device speech recognition for reminders."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

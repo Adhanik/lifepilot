@@ -1,3 +1,26 @@
+# Production release hardening — Batch 2, 21 December 2026
+
+**Local security foundation implemented; App Store submission remains blocked by hosted and signed-build acceptance.** See RELEASE_BATCH2_VALIDATION.md for current results and backend/RELEASE.md for deployment/recovery instructions. Historical Batch 1 text below is retained as evidence, not current authorization or status.
+
+- Checkpoint `b8d344b` pushed to private `Adhanik/lifepilot`, branch `codex/release-v1.0-hardening`; main unchanged. Historical personal documentation held locally.
+- Optional invitation-based email OTP with Supabase, keychain session storage, server-verified identity and durable session revocation. Local reminders/commands remain account-free. No client-shipped shared gateway secret.
+- PostgreSQL transactional per-user/day request and cost limits, global day/month spend, shared concurrency, stable retry IDs, conservative ambiguous outcomes and kill switch. Real isolated PostgreSQL and HTTP fault tests pass. Production remains disabled by default; no public service exists.
+- Deployment templates, strict TLS, runtime grants, health/readiness, secret separation, aggregate operations queries and rollback instructions prepared. Recommend Render Starter + Supabase Pro (~$32/month base, before provider/email/usage costs); approval and provisioning outstanding.
+- Complete suite **427/427**, app/backend types and compiled backend pass. Audit **0 critical/high, 3 moderate**; Doctor **19/20** unchanged. Native/E2E final artifact results are recorded in the Batch 2 validation report.
+
+| Priority | Remaining gate | Required next action / owner involvement |
+|---|---|---|
+| P0 | Hosted auth, spending and operational acceptance | Owner approves region, provider/model/terms, quota amounts, hosting and invitation/public access policy; provision private staging, SMTP and secrets; validate real OTP/refresh/revocation and billing before approving production enablement |
+| P0 | Distribution identity and signed candidate | Owner confirms paid Apple Developer membership/team, permanent bundle availability, App Store Connect app and EAS project; separately authorize signing/upload. Existing Personal Team/dev installation unchanged |
+| P0 | Account/privacy and store requirements | Finalize policy/support URLs, Supabase email/account disclosure, provider sharing/retention, account deletion/access policy, App Privacy declarations, screenshots/icon/metadata and review credentials |
+| P0 | Consolidated TestFlight acceptance | Verify exact signed build: keychain auth/restart/revoke/offline, cloud consent, one account quota/error path, reminder permission and one native action/recurring progression. Reuse unaffected Expo Go evidence; do not repeat long overnight tests unnecessarily |
+| P1 | Dependency compatibility | Review/accept the remaining build-only moderate risk and seven SDK recommendations against final signed build, or approve a compatible targeted patch batch. No force downgrade/major override |
+| P1 | Operations | Configure alert recipients, durable unresolved-request monitoring, backup restore drill, key rotation, provider hard spend cap and retention/replay-tombstone strategy; establish who handles blocked cloud requests |
+| P2 | Further scale | Higher-throughput budget aggregates and provider-specific automated uncertain-request resolution, only when measured need/provider support exists. No feature-scope expansion |
+
+Native SecureStore requires a new native candidate; this batch cannot be delivered to an old development binary as JavaScript-only authentication support. Offline task behavior remains compatible. No change to reminder scheduling policies, app SQLite schema, signing identities or existing data.
+
+---
 # LifePilot v1.0 release foundation — 19 December 2026
 
 **Release status: NOT ready for App Store submission.** This batch implements local foundations; production authentication/quotas, deployment, distribution identity and signed-build acceptance remain gates. Targets remain readiness 25 December and submission 26 December, with public release subject to Apple approval. No commit, push, upload, purchase, signing change, app reinstall or data reset was performed.

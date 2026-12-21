@@ -1,3 +1,8 @@
+# Batch 2 checkpoint review — 21 December 2026
+
+The historical 148-path inventory below was reviewed against the checkout. Private remote verified through GitHub API. Checkpoint `b8d344b` contains 126 reviewed source/test/configuration and sanitized release-document paths, pushed to `codex/release-v1.0-hardening`; no force push/main merge. Twenty-two historical documentation paths were held locally for personal-data/privacy review, not discarded. A bounded secret-pattern scan returned zero matches. Current Batch 2 additions are separately reviewed before staging; generated builds, local SQL snapshots/test clusters, credentials and signing material remain excluded. Full-history secret audit is not claimed.
+
+---
 # Release checkpoint staging inventory — 19 December 2026
 
 Repository: `/Users/amitdhanik/lifepilot`; remote: `https://github.com/Adhanik/lifepilot.git`.

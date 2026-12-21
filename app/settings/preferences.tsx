@@ -1,3 +1,4 @@
+import { CloudAccessCard } from '@/features/assistant/CloudAccessCard';
 import { cloudConsentEnabled, setCloudConsent } from '@/features/assistant/cloud-consent';
 import { isFollowupTestEnabled, setFollowupTestEnabled } from "@/features/reminders/development-followup";
 import { router } from "expo-router";
@@ -92,6 +93,7 @@ export default function SettingsScreen() {
         const save=async(enabled:boolean)=>{setConsentBusy(true);try{await setCloudConsent(db,enabled);setCloudEnabled(enabled);}catch{Alert.alert('Could not save preference','Please retry.');}finally{setConsentBusy(false);}};
         if(cloudEnabled)void save(false);else Alert.alert('Allow cloud AI data sharing?','Your messages and relevant task titles, statuses and due dates will be shared with RouterHub and its AI provider to answer requests. This is optional. You can withdraw permission here at any time.',[{text:'Not now',style:'cancel'},{text:'Allow',onPress:()=>void save(true)}]);
       }}/>
+      <CloudAccessCard onConsentOff={()=>setCloudEnabled(false)} />
       {__DEV__ ? (
         <Card style={styles.notificationCard}>
           <Text style={typography.subheading}>Development testing override</Text>

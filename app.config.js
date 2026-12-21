@@ -9,5 +9,10 @@ module.exports = ({ config }) => {
   if (!endpoint || new URL(endpoint).protocol !== 'https:') {
     throw new Error('Production requires the approved HTTPS AI gateway URL. Never use a LAN gateway.');
   }
+  const authUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const authKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!authUrl || new URL(authUrl).protocol !== 'https:' || !authKey?.startsWith('sb_publishable_')) {
+    throw new Error('Production cloud access requires an HTTPS Supabase URL and publishable key, never a service-role/secret key.');
+  }
   return { ...config, ios: { ...config.ios, bundleIdentifier: id, buildNumber: process.env.LIFEPILOT_BUILD_NUMBER || '1' } };
 };

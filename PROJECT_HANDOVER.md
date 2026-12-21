@@ -1,3 +1,24 @@
+# Release Hardening Batch 2 — 21 December 2026 — local batch validated; hosted/signing acceptance remains
+
+Current repository `/Users/amitdhanik/lifepilot`, private remote `Adhanik/lifepilot`, branch `codex/release-v1.0-hardening`. Read RELEASE_BATCH2_VALIDATION.md, RELEASE_READINESS.md, RELEASE_DISTRIBUTION_STEPS.md and backend/RELEASE.md first. Do not restart Phase 2 work or use Trading. User authorized this release branch checkpoint/push; no main merge/force push or signing/upload/public deployment is authorized.
+
+Checkpoint `b8d344b` pushed: 126 reviewed source/test/configuration and safe release-document paths from the 148-path inventory; 22 historical/personal documentation paths retained locally. Existing work/data preserved. Batch 2 source and sanitized release notes are included in the reviewed follow-up checkpoint on this branch. Avoid blanket staging the historical handover/report contents; publish only the new sanitized handover prefix and reviewed source/docs.
+
+Implemented optional invitation-only Supabase email OTP and SecureStore-backed sessions; no client secret, no sign-in for offline reminders/local commands. Server SDK verifies claims/online user, then durable principal/session checks. Sign-out disables consent first, confirms durable gateway revocation, then clears managed session; offline failure remains explicit and retriable. Persisted conversation/message IDs prevent paid retries from generating a new provider request. New SecureStore needs a native rebuild; existing development data is unchanged.
+
+Gateway PostgreSQL migration is separate from application SQLite. Transaction advisory lock serializes per-user/day count/cost, global day/month cost, shared concurrency and idempotency. Unresolved dispatched requests retain cost and concurrency indefinitely (including restart/UTC rollover) until known completion/operator evidence. No timeout refunds or force release. Defaults disabled; no hosted auth/provider service or real AI calls were used. Deployment/TLS/grants/health/rollback/secret docs prepared. Docker daemon unavailable; compiled backend tested directly, container image pending.
+
+**427 tests passed, 0 failed/skipped/cancelled; app/backend TypeScript and compiled backend pass. Clean npm ci/Swift patch/prebuild/pods and unsigned Release simulator build passed; no APNs entitlement.** One initial full-suite failure was an expired fixed future-snooze fixture; test clock is now pinned and original assertions preserved. No reminder production code or app SQLite schema changes. Audit 0 critical/high, 3 moderate; Expo Doctor 19/20 with same seven recommendations. Do not hide warnings or force an Expo downgrade.
+
+**3 Maestro flows passed**: cloud consent cancellation, populated task hydration/restart/foreground, and settings/scheduling diagnostics. One initial attempt failed before assertions due to XCTest Accessibility startup; simulator restart recovered it without clearing data. Existing native persisted-record diagnostic overlay still uses the historical dismissal helper and is not newly suppressed. Captured reconciliation completed: wait0ms/execution342ms, all mismatch categories0. No new physical-device pass is claimed.
+
+Read-only SQLite before/after: integrity ok, schema13, all54 task rows and settings exactly unchanged; all53 reminders/73 occurrences/140 ledger identities retained and occurrence statuses/original dates preserved. Two scheduled ledger records became elapsed normally, not confirmed delivered. No new fixture. Minimum monitored native/Maestro disk 25.780GiB. Final release JS export passed; development-control label scan0. Native artifact not installed/signed; final one-sentence privacy copy separately JS-exported.
+
+A final security regression was reproduced and fixed: pre-enrollment session revocation now persists independently of the principal allowlist, preventing later approval from reactivating a signed-out session. Full427-test pass includes the fix. No production schema was previously deployed.
+
+Remaining owner gates: approve hosting (~$32/month base Render+Supabase, before provider/email usage), region/provider terms, per-user/global dollar ceilings and invite/public account lifecycle/deletion policy; provision staging auth/SMTP/secrets and validate real OTP/refresh/revocation/billing. Confirm paid Apple distribution Team, permanent bundle availability/App Store/EAS projects, then separately authorize signing/upload. Final acceptance is one consolidated TestFlight session; previous physical successes remain Expo Go evidence. No purchases, public deployment, signing changes, app reinstall or data deletion. Feature scope stays frozen.
+
+---
 # LifePilot — Increment 3.2 final stabilization
 Updated 29 November 2026. **Increment 3.2 functional implementation is approved.** Physical notification verification is tracked separately and Increment 3.3 has not been implemented.
 

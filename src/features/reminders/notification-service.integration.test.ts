@@ -150,7 +150,9 @@ test('V7: reconciliation counters distinguish coalesced triggers and read queue 
  }finally{gate.release();await tick();f.sql.close();}
 });
 
-test('V7: real overview proof uses persisted task revision and occurrence projection',async()=>{
+test('V7: real overview proof uses persisted task revision and occurrence projection',async(t)=>{
+ // Keep the future-snooze projection independent of the machine's calendar date.
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-20T11:00:00.000Z')});
  const f=await fixture();try{
  const key='2026-12-20T12:00:00.000Z',until='2026-12-20T12:15:00.000Z';
  await f.db.runAsync("INSERT INTO reminders(id,task_id,offset,recurrence,weekdays,timezone,next_at,status,created_at,updated_at,occurrence_key) VALUES('proof','persisted','due','once','[]','device',?,'scheduled',?,?,?)",key,key,key,key);

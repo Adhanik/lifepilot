@@ -126,4 +126,3 @@ appId: com.amitdhanik.lifepilot.dev
 - copyTextFrom:
     id: "^task-due-${TASK_TITLE}$"
 - assertTrue: ${maestro.copiedText.includes(output.selectedDateLabel) && maestro.copiedText.includes(output.selectedTime)}
-

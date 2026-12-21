@@ -1,3 +1,4 @@
+import { cloudAccessToken } from './cloud-auth';
 import Constants from 'expo-constants';
 import { onCloudRevoked } from './cloud-consent';
 import { assistantResponseSchema, AssistantResponse } from './assistant-schema';
@@ -10,7 +11,7 @@ export function gatewayUrl(hostUri?: string): string {
   if(!__DEV__ && (!configured || !configured.startsWith('https://')))throw new Error('Cloud assistant is currently unavailable. Local commands and reminders still work.');
   return configured ?? `http://${hostUri?.split(':')[0] ?? '127.0.0.1'}:8787/v1/assistant`;
 }
-export async function requestAssistant(message: string, tasks: Task[], reminders: Record<string, Reminder>, history: { role: string; content: string }[], cancellation?: AbortSignal, authorize?: () => Promise<boolean>): Promise<AssistantResponse> {
+export async function requestAssistant(message: string, tasks: Task[], reminders: Record<string, Reminder>, history: { role: string; content: string }[], cancellation?: AbortSignal, authorize?: () => Promise<boolean>, requestId?: string): Promise<AssistantResponse> {
   const hostUri = Constants.expoConfig?.hostUri;
   const proposal = localTaskProposal(message);
   if (proposal) return proposal;
@@ -27,12 +28,19 @@ export async function requestAssistant(message: string, tasks: Task[], reminders
   try {
     if(!authorize || !await authorize())throw new Error('Cloud AI is off. You can enable it in Settings after reviewing what is shared. Local reminder commands still work.');
     controller.signal.throwIfAborted();
-    const response = await fetch(url, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: new Date().toISOString(), history: history.slice(-8).filter(item=>item.role==='user'||item.role==='assistant').map(item=>({role:item.role,content:item.content.slice(0,4000)})), tasks: relevant.slice(0, 50).map(task=>({id:task.id,title:task.title,status:task.status,dueAt:task.dueAt,dueHasTime:task.dueHasTime,revision:task.revision})) }) });
+    const token = await cloudAccessToken();
+    if (token && !url.startsWith('https://')) throw new Error('Secure cloud access is unavailable. Local reminders still work.');
+    if (token && !requestId) throw new Error('This cloud request has no retry identity. Please send a new message.');
+    controller.signal.throwIfAborted();
+    const response = await fetch(url, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(requestId ? { 'Idempotency-Key': requestId } : {}) }, body: JSON.stringify({ message, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, now: new Date().toISOString(), history: history.slice(-8).filter(item=>item.role==='user'||item.role==='assistant').map(item=>({role:item.role,content:item.content.slice(0,4000)})), tasks: relevant.slice(0, 50).map(task=>({id:task.id,title:task.title,status:task.status,dueAt:task.dueAt,dueHasTime:task.dueHasTime,revision:task.revision})) }) });
     if (!response.ok) {
+      if (response.status === 401) throw new Error('Your cloud session has expired or been revoked. Sign in again in Settings.');
+      if (response.status === 403) throw new Error('Cloud access is not enabled for this account. Local reminders still work.');
+      if (response.status === 409) throw new Error('This cloud request was already attempted. It will not be sent to the AI provider again. No task changes were made.');
       if (response.status === 503) throw new Error('Cloud assistant is currently unavailable. Local tasks and reminders still work.');
       if (response.status === 502) throw new Error('Cloud assistant could not complete this request. Please try again later.');
       if (response.status === 504) throw new Error('The AI provider timed out. Retry the same request when ready.');
-      if (response.status === 429) throw new Error('Too many requests. Please wait a moment.');
+      if (response.status === 429) throw new Error('Cloud allowance or request capacity is currently unavailable. Try later; local reminders still work.');
       throw new Error('The assistant is temporarily unavailable. Your tasks and reminders still work offline.');
     }
     const result=assistantResponseSchema.parse(await response.json());

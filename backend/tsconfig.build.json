@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "allowImportingTsExtensions": false, "rootDir": "..", "outDir": "../dist/backend-runtime" },
+  "include": ["./server.ts", "./runtime.ts", "./migrate.ts"],
+  "exclude": ["./*.test.ts"]
+}

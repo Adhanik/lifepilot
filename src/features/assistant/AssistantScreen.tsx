@@ -195,13 +195,11 @@ export default function AssistantScreen() {
       setInput("");
       const controller = new AbortController();
       request.current = controller;
-      if (!isRetry)
-        await addMessage(db, conversationId, {
-          role: "user",
-          content: text.trim(),
-          status: "complete",
-        });
       try {
+        const userMessageId = isRetry
+          ? (await getConversation(db, conversationId)).messages.filter(item => item.role === "user").at(-1)?.id
+          : await addMessage(db, conversationId, { role: "user", content: text.trim(), status: "complete" });
+        if (!userMessageId) throw new Error("This request cannot be retried. Please send a new message.");
         const response = await requestAssistant(
           text.trim(),
           tasks,
@@ -209,6 +207,7 @@ export default function AssistantScreen() {
           messages,
           controller.signal,
           () => cloudConsentEnabled(db),
+          `cloud-${conversationId}-${userMessageId}`,
         );
         const action =
           response.type === "proposal" ? response.action : undefined;
