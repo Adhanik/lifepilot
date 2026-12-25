@@ -23,6 +23,24 @@
         "image": "auto"
       },
       "node": "24.22.2"
+    },
+    "staging": {
+      "distribution": "internal",
+      "environment": "preview",
+      "env": {
+        "APP_VARIANT": "staging"
+      },
+      "ios": {
+        "buildConfiguration": "Release",
+        "image": "auto"
+      },
+      "node": "24.22.2"
+    },
+    "staging-simulator": {
+      "extends": "staging",
+      "ios": {
+        "simulator": true
+      }
     }
   }
 }

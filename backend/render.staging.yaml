@@ -1,0 +1,34 @@
+# Preparatory only. Owner approval required before applying this paid-service blueprint.
+services:
+  - type: web
+    name: lifepilot-gateway-staging
+    region: singapore
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    autoDeployTrigger: off
+    healthCheckPath: /ready
+    envVars:
+      - key: DEPLOYMENT_ENVIRONMENT
+        value: staging
+      - key: NODE_ENV
+        value: production
+      - key: AI_GATEWAY_HOST
+        value: 0.0.0.0
+      - key: GATEWAY_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: AI_PROVIDER_URL
+        sync: false
+      - key: AI_PROVIDER_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      - key: ACCOUNT_HMAC_SECRET
+        sync: false

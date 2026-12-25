@@ -1,3 +1,7 @@
+> **Batch 4 current guidance (25 December):** RELEASE_STAGING_SETUP.md and RELEASE_PRIVACY.md at repository root supersede the historical paid-staging/account-deletion proposals below. Cloud deletion is now implemented locally; migration002, runtime/worker grants, stable ACCOUNT_HMAC_SECRET and hosted acceptance are required. Staging is Free/invitation-only; production enrollment stays disabled until approved. See RELEASE_BATCH4_VALIDATION.md. No public production enablement, signing or Apple upload occurred.
+
+> Batch 3 update, 25 December 2026: consult RELEASE_INFRASTRUCTURE_BATCH3.md (repository root) for current launch budgets, isolated environments, deployment commands and owner approvals; RELEASE_PRIVACY_BATCH3.md for account-deletion/retention blockers; RELEASE_STORE_METADATA.md for distribution drafts; RELEASE_BATCH3_VALIDATION.md for exact local evidence. Earlier examples below are historical defaults, not applied production policy. Gateway remains disabled and no services/builds have been deployed/uploaded.
+
 # Production signing and TestFlight — owner action sequence
 
 Batch 2 does not authorize modifying Apple identities, uploading builds or submitting to Apple. These steps are prepared for a separate approval; none has been executed here.

@@ -24,9 +24,10 @@ export async function cloudAccount() {
   if (error) throw Error('Cloud sign-in could not be restored. Please sign in again.');
   return data.session?.user.email ?? null;
 }
-export async function sendCloudCode(email: string) {
+export const cloudRegistrationOpen=()=>process.env.EXPO_PUBLIC_CLOUD_REGISTRATION==='public';
+export async function sendCloudCode(email: string, existingOnly=false) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw Error('Enter a valid email address.');
-  const { error } = await authClient().auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  const { error } = await authClient().auth.signInWithOtp({ email, options: { shouldCreateUser: !existingOnly&&cloudRegistrationOpen() } });
   if (error) throw Error('Could not send a code. Check your connection and cloud access, then try again.');
 }
 export async function verifyCloudCode(email: string, token: string) {
@@ -54,4 +55,63 @@ export async function signOutCloud() {
     if (error) throw Error('unconfirmed');
   } catch { throw Error('Could not finish cloud sign-out. Cloud AI is off; reconnect and retry sign-out.'); }
   finally { clearTimeout(timeout); }
+}
+
+// Deletion receipt is a bearer capability for status only, never an Auth credential.
+// Persist it in Keychain before confirmation so a lost response/restart is recoverable.
+function deletionStore(){
+ authClient();
+ return require('expo-secure-store') as typeof import('expo-secure-store');
+}
+class DeletionFeedback extends Error {}
+const deletionReceiptKey='lifepilot.cloud-account-deletion.v1';
+async function deletionRequest(action:string,body:object,authenticated=true){
+ const gateway=process.env.EXPO_PUBLIC_AI_GATEWAY_URL;
+ if(!gateway||new URL(gateway).protocol!=='https:')throw Error('Cloud account service is unavailable. Local reminders still work.');
+ const token=authenticated?await cloudAccessToken():null;
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),10000);
+ try{
+  const response=await fetch(new URL('/v1/account/deletion/'+action,gateway).toString(),{method:'POST',signal:controller.signal,
+   headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});
+  if(response.status===401)throw new DeletionFeedback('Request a new email code and verify it before deleting your cloud account.');
+  if(!response.ok)throw new DeletionFeedback('Deletion is not confirmed. Check its status or reconnect and retry. Your local reminders are unchanged.');
+  const result=await response.json();
+  if(!['prepared','pending','deleted'].includes(result.state))throw new DeletionFeedback('Deletion status could not be verified.');
+  return result as {state:'prepared'|'pending'|'deleted';receipt?:string};
+ }catch(error){if(error instanceof DeletionFeedback)throw error;throw new DeletionFeedback('Could not confirm account deletion. Check its status when you reconnect. Local reminders are unchanged.');}
+ finally{clearTimeout(timeout);}
+}
+export async function prepareCloudDeletion(){
+ const result=await deletionRequest('prepare',{});
+ if(!result.receipt||!/^[a-f0-9]{64}$/.test(result.receipt))throw Error('Deletion confirmation could not be prepared.');
+ const {data}=await authClient().auth.getSession();
+ const store=deletionStore();await store.setItemAsync(deletionReceiptKey,JSON.stringify({subject:data.session?.user.id,receipt:result.receipt,gateway:process.env.EXPO_PUBLIC_AI_GATEWAY_URL}),{keychainAccessible:store.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
+ return result.state;
+}
+async function savedDeletionReceipt(){
+ if(!cloudAuthConfigured())return null;
+ const raw=await deletionStore().getItemAsync(deletionReceiptKey);if(!raw)return null;
+ const saved=JSON.parse(raw);
+ if(saved.gateway!==process.env.EXPO_PUBLIC_AI_GATEWAY_URL||!/^[a-f0-9]{64}$/.test(saved.receipt))throw Error('Deletion receipt belongs to a different cloud configuration.');
+ return saved as {receipt:string;subject?:string};
+}
+export async function confirmCloudDeletion(confirmation:string){
+ if(confirmation!=='DELETE')throw Error('Type DELETE to confirm. This removes only your cloud account.');
+ const saved=await savedDeletionReceipt();if(!saved)throw Error('Verify a fresh email code before confirming deletion.');
+ const result=await deletionRequest('confirm',{receipt:saved.receipt,confirmation});
+ if(result.state==='prepared')throw Error('Deletion has not been confirmed.');
+ // Durable acknowledgement precedes credential clearing; status receipt survives sign-out.
+ const {error}=await authClient().auth.signOut({scope:'local'});
+ if(error)throw Error('Deletion was requested and cloud access is blocked. Check status to finish signing out on this device.');
+ return result.state;
+}
+export async function cloudDeletionStatus(){
+ const saved=await savedDeletionReceipt();if(!saved)return null;
+ const result=await deletionRequest('status',{receipt:saved.receipt},false);
+ const {data}=await authClient().auth.getSession();
+ if(result.state!=='prepared'&&saved.subject&&data.session?.user.id===saved.subject){
+  const {error}=await authClient().auth.signOut({scope:'local'});
+  if(error)throw Error('Cloud access is blocked, but this device could not finish signing out. Check deletion status again.');
+ }
+ return result.state;
 }

@@ -43,3 +43,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local Python automation bytecode
+__pycache__/
+*.py[cod]

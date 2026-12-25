@@ -5,10 +5,12 @@ import { modelMessages, parseProviderContent } from './prompt';
 import { requestSchema, MAX_BODY_BYTES, MAX_OUTPUT_TOKENS, boundedResponse } from './request-policy';
 import { AdmissionError, MAX_INPUT_TOKENS, type Admission, type Identity, type Usage } from './admission';
 import type { Authenticate } from './auth';
+import type { Accounts } from './accounts';
+import { z } from 'zod';
 
 export function createGateway(options: {
   environment?: NodeJS.ProcessEnv; fetch?: typeof fetch; deadlineMs?: number;
-  security?: { authenticate: Authenticate; admission: Admission };
+  security?: { authenticate: Authenticate; admission: Admission; accounts?:Accounts };
 } = {}) {
   const environment = options.environment ?? process.env;
   const production = environment.NODE_ENV === 'production';
@@ -31,7 +33,7 @@ export function createGateway(options: {
       try { ready = Boolean(endpoint && environment.AI_PROVIDER_API_KEY && environment.AI_MODEL) && (!security || await security.admission.ready()); } catch { /* unavailable, never ready */ }
       res.writeHead(ready ? 200 : 503).end(JSON.stringify({ ready })); return;
     }
-    if (req.method !== 'POST' || !['/v1/assistant', '/v1/session/revoke'].includes(req.url ?? '')) { send(404, 'Not found'); return; }
+    if (req.method !== 'POST' || !['/v1/assistant', '/v1/session/revoke','/v1/account/deletion/prepare','/v1/account/deletion/confirm','/v1/account/deletion/status'].includes(req.url ?? '')) { send(404, 'Not found'); return; }
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) { send(415, 'JSON required'); return; }
     const now = Date.now();
     for (const [key, times] of requests) if (times.every(t => t <= now - 60000)) requests.delete(key);
@@ -45,7 +47,7 @@ export function createGateway(options: {
     const disconnect = () => { if (!res.writableEnded) controller.abort(); };
     res.on('close', disconnect); req.on('aborted', () => controller.abort());
     const abort = () => {
-      send(504, 'Cloud request timed out. Its outcome may be uncertain; retrying the same request will not make another provider call.');
+      send(504, req.url?.startsWith('/v1/account/')?'Account request is still unconfirmed. Check deletion status before retrying.':'Cloud request timed out. Its outcome may be uncertain; retrying the same request will not make another provider call.');
       if (!req.complete) req.destroy();
     };
     controller.signal.addEventListener('abort', abort, { once: true });
@@ -59,7 +61,7 @@ export function createGateway(options: {
       }
     };
     try {
-      if (security) {
+      if (security && req.url !== '/v1/account/deletion/status') {
         const header = req.headers.authorization;
         if (!header || header.length > 8192 || !/^Bearer [^\s]+$/.test(header)) throw new AdmissionError(401, 'sign_in_required');
         identity = await security.authenticate(header.slice(7), controller.signal);
@@ -70,6 +72,16 @@ export function createGateway(options: {
         bytes += chunk.length;
         if (bytes > MAX_BODY_BYTES) { send(413, 'Request too large'); return; }
         chunks.push(chunk);
+      }
+      if(req.url?.startsWith('/v1/account/deletion/')){
+        if(!security?.accounts){send(503,'account_service_unavailable');return;}
+        let payload;
+        try{payload=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{send(400,'Invalid request');return;}
+        const isPrepare=req.url.endsWith('/prepare'), isConfirm=req.url.endsWith('/confirm');
+        const schema=isPrepare?z.object({}).strict():isConfirm?z.object({receipt:z.string().regex(/^[a-f0-9]{64}$/),confirmation:z.literal('DELETE')}).strict():z.object({receipt:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
+        if(!schema.safeParse(payload).success){send(400,'Invalid deletion confirmation');return;}
+        const result=isPrepare?await security.accounts.prepare(identity!):isConfirm?await security.accounts.confirm(identity!,payload.receipt):await security.accounts.status(payload.receipt);
+        if(!res.destroyed&&!res.writableEnded)res.end(JSON.stringify(result));return;
       }
       if (req.url === '/v1/session/revoke') {
         if (!security || !identity) { send(404, 'Not found'); return; }

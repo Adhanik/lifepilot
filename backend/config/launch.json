@@ -1,0 +1,11 @@
+{
+  "monthlyCeilingMicros": "20000000",
+  "safetyMarginBasisPoints": 1000,
+  "stagingMonthlyMicros": "500000",
+  "requestsPerUserPerUtcDay": 5,
+  "productionDailyMicros": "2000000",
+  "stagingDailyMicros": "500000",
+  "userConcurrency": 1,
+  "globalConcurrency": 2,
+  "reservationTtlSeconds": 300
+}

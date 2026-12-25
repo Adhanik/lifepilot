@@ -83,3 +83,22 @@ test('PostgreSQL TLS cannot be disabled by URL parameters', async () => {
   const pool = databasePool({ NODE_ENV: 'production', DATABASE_URL: 'postgres://user:placeholder@db.invalid/database?sslmode=no-verify&sslcert=unsafe' });
   try { assert.deepEqual(pool.options.ssl, { rejectUnauthorized: true }); assert.ok(!pool.options.connectionString?.includes('sslmode')); } finally { await pool.end(); }
 });
+
+test('deletion HTTP routes require auth and exact confirmation; receipt status exposes no identity',async()=>{
+ const events:string[]=[];const receipt='a'.repeat(64);
+ const server=createGateway({environment,security:{authenticate:async(token)=>{if(token!=='fixture-token')throw new AdmissionError(401,'sign_in_required');return identity;},
+ admission:{ready:async()=>false,reserve:async()=>{throw Error('must not spend');},dispatch:async()=>{},settle:async()=>{},revoke:async()=>{}},
+ accounts:{prepare:async()=>{events.push('prepare');return {receipt,state:'prepared'};},confirm:async(i,r)=>{assert.equal(i.subject,identity.subject);assert.equal(r,receipt);events.push('confirm');return {state:'pending'};},status:async r=>{assert.equal(r,receipt);return {state:'deleted'};}}}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');const origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+ const post=(action:string,body:unknown,token='fixture-token')=>fetch(origin+'/v1/account/deletion/'+action,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+ try{
+  assert.equal((await post('prepare',{},'')).status,401);
+  assert.equal((await post('prepare',{subject:randomUUID()})).status,400);
+  assert.equal((await post('prepare',{})).status,200);
+  assert.equal((await post('confirm',{receipt,confirmation:'delete'})).status,400);
+  assert.equal((await post('confirm',{receipt,confirmation:'DELETE',subject:randomUUID()})).status,400);
+  assert.equal((await post('confirm',{receipt,confirmation:'DELETE'})).status,200);
+  const status=await post('status',{receipt},'');assert.deepEqual(await status.json(),{state:'deleted'});
+  assert.equal((await post('status',{receipt:'short'},'')).status,400);assert.deepEqual(events,['prepare','confirm']);
+ }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
+});

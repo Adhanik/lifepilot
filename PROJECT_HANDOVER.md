@@ -1,3 +1,35 @@
+# Release Hardening Batch 4 — 25 December 2026
+
+Current repository `/Users/amitdhanik/lifepilot`, existing release branch `codex/release-v1.0-hardening`. Read RELEASE_BATCH4_VALIDATION.md, RELEASE_STAGING_SETUP.md, RELEASE_PRIVACY.md and RELEASE_READINESS.md first. The user explicitly authorized a reviewed checkpoint/push on this private release branch, not a main merge or production deployment. Preserve historical local reports; do not blanket-stage them.
+
+Implemented fresh email-OTP + typed DELETE confirmation, two-step durable request/Keychain status receipt, immediate all-session gateway denial, a retryable server-only Auth hard-deletion worker, settled-record scrubbing and 90-day deletion-related retention. Local reminders/tasks/conversations are not deleted. The deletion receipt supports recovery after lost response/restart and cannot authenticate AI calls or sign out a different subsequently signed-in account. Already dispatched/uncertain provider work remains charged; native reminder behavior is unchanged.
+
+Additive gateway migration002 and worker/runtime grants are required before deploying this code. No application SQLite migration. Stable keyed verified-email budget identity groups recreation/common aliases without plaintext email storage. Production enrollment is an explicit disabled-by-default SQL switch, limited to20 new gateway principals/day and one/minute; five cloud admissions/user/UTC day and existing dollar/concurrency limits remain. Staging is invitation-only and its Render template now uses Free. Never rotate ACCOUNT_HMAC_SECRET casually or clear accounting to recover capacity.
+
+Local Node regression suite445/445 and Python deployment tests3/3 pass, both TypeScript checks and compilation pass. Docker non-root/disabled startup and disposable TLS PostgreSQL migrations/readiness/SIGTERM checks pass; final production-architecture evidence is recorded in RELEASE_BATCH4_VALIDATION.md. Existing simulator SQLite: all54 tasks, 1settings, 53reminders, 73occurrences and140ledger rows exactly unchanged, integrity ok/schema13. No new Maestro/phone/TestFlight pass is claimed; hosted Auth tests use mocked disposable identities, not live personal accounts.
+
+Recommended temporary staging: Render Free + Supabase Free Singapore ($0 hosting within allowances), local worker invocation during disposable acceptance; no paid always-on staging or paid staging cron. Render PG works for quotas but does not replace Supabase Auth. Production baseline remains Render Starter+Supabase Pro (~$32/month) plus a scheduled deletion worker (Render cron minimum$1); AI/domain/email/taxes/overages separate. See ordered owner setup steps in RELEASE_STAGING_SETUP.md.
+
+Provider finding: RouterHub explicitly permits in-flight usage to exceed key limits or overdraw prepaid credit. The $18 combined reservation budget/10% margin is not proof of a strict $20 vendor liability cap. Obtain an enforceable bound or owner risk disposition before production enablement. Final model/retention terms, controller/support URLs, hosted OTP/deletion/billing acceptance and paid Apple/TestFlight setup remain gates. Do not bypass them to meet the calendar.
+
+Cloud deletion is locally implemented, not hosted operationally verified. Production requires scheduled worker/retention execution and backlog alerts; a manual-only worker is acceptable only for temporary disposable staging. Never roll back to code that ignores deletion tombstones. New code must stay disabled until configuration and acceptance are complete. No signing change, Apple upload, purchase, public production enablement, personal data deletion, main merge or Phase3 work.
+
+---
+# Release Hardening Batch 3 — 25 December 2026 — local infrastructure preparation complete
+
+Repository `/Users/amitdhanik/lifepilot`, branch `codex/release-v1.0-hardening`, HEAD `5223bc3` unchanged. Read RELEASE_BATCH3_VALIDATION.md, RELEASE_INFRASTRUCTURE_BATCH3.md, RELEASE_PRIVACY_BATCH3.md and RELEASE_STORE_METADATA.md before continuing. Prior Batch2/Phase2 history below remains preserved; do not repeat implementation or blanket-stage personal historical documentation.
+
+Prepared dry-run-first deployment automation, isolated Render staging/production templates, strict Docker context allowlist, disabled-only transactional launch-policy preparation, and separate EAS staging identity. The launch policy is five admitted cloud requests/user/UTC day; $20 combined monthly planning ceiling less10% margin = $17.50 production plus $0.50 staging, with recommended $2/$0.50 daily guards. Missing approved model prices refuse configuration; no cost history or identities are reset. Provider-side shared hard cap/prepaid control remains unverified. Offline reminders/local commands remain independent.
+
+**433 Node tests and3 Python tests pass; app/backend TypeScript and backend compilation pass.** Targeted tests included real isolated PostgreSQL quota/preservation checks. Expo config evaluates distinct staging/production IDs; development identity unchanged. Read-only existing simulator data exactly matches Batch2 snapshot:54tasks/1settings/53reminders/73occurrences/140ledger, schema13, integrityok. Docker daemon unavailable: image validation blocked, script prepared. No new Maestro/native/phone pass claimed; affected configuration requires final signed validation. Approximately23GiB free at closure.
+
+Recommend Render Starter + Supabase Pro Singapore: ~$32/month production base, ~$49 with always-on isolated staging; up to$20 AI plus domain/email/taxes/overages separate. SMTP needs custom domain/provider. No services provisioned or publicly exposed. No purchase, commit/push, signing change, upload or data reset. Batch3 local edits remain for review.
+
+P0 remains in-app account-deletion initiation/processing (not implemented; sign-out insufficient), final retention/provider/privacy approvals, real auth/SMTP/budget/failure acceptance, paid Apple identity/project/metadata and consolidated TestFlight candidate. Current cloud enrollment is invitation/allowlist based, not general public enrollment. Draft disclosures distinguish API prompt policy from unverified end-to-end model retention; do not promise no collection or universal zero retention. Account deletion design and finite retention proposals need the next focused approval. Do not enable cloud or submit based on local test counts alone.
+
+Owner actions are consolidated in RELEASE_INFRASTRUCTURE_BATCH3.md. Production-readiness25December is not achieved; submission26December/year-end release remains conditional. Feature freeze and no Phase3 remain in force.
+
+---
 # Release Hardening Batch 2 — 21 December 2026 — local batch validated; hosted/signing acceptance remains
 
 Current repository `/Users/amitdhanik/lifepilot`, private remote `Adhanik/lifepilot`, branch `codex/release-v1.0-hardening`. Read RELEASE_BATCH2_VALIDATION.md, RELEASE_READINESS.md, RELEASE_DISTRIBUTION_STEPS.md and backend/RELEASE.md first. Do not restart Phase 2 work or use Trading. User authorized this release branch checkpoint/push; no main merge/force push or signing/upload/public deployment is authorized.

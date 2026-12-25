@@ -1,7 +1,8 @@
 # Preparatory only. Owner approval required before applying this paid-service blueprint.
 services:
   - type: web
-    name: lifepilot-gateway
+    name: lifepilot-gateway-production
+    region: singapore
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
@@ -9,6 +10,8 @@ services:
     autoDeployTrigger: off
     healthCheckPath: /ready
     envVars:
+      - key: DEPLOYMENT_ENVIRONMENT
+        value: production
       - key: NODE_ENV
         value: production
       - key: AI_GATEWAY_HOST
@@ -26,4 +29,6 @@ services:
       - key: AI_PROVIDER_API_KEY
         sync: false
       - key: AI_MODEL
+        sync: false
+      - key: ACCOUNT_HMAC_SECRET
         sync: false

@@ -1,3 +1,40 @@
+# Batch 4 current readiness — 25 December 2026
+
+**Ready for owner-led free staging setup; not ready for public production or App Store submission.** See RELEASE_BATCH4_VALIDATION.md for verified local results and RELEASE_STAGING_SETUP.md for sequential setup and cost/provider findings. Prior sections below remain historical evidence.
+
+Implemented and locally tested: complete cloud deletion request/processing/status flow, fresh OTP confirmation, account-wide gateway blocking, Auth hard deletion/retry, usage-preserving retention, recreation budget linkage and gated public enrollment. Existing offline/reminder data is unchanged. Docker/TLS migration/health/shutdown validation passes; 445 Node + 3 Python tests and TypeScript pass. No hosted Auth/SMTP or signed-device pass is implied.
+
+| Priority | Remaining gate | Next action |
+|---|---|---|
+| P0 | Hosted staging acceptance | Owner creates free Supabase/Render Singapore staging and SMTP; configure least-privilege credentials and disposable invitations; validate OTP, real Auth deletion/session invalidation, worker retries and quota/billing |
+| P0 | Provider spending contract | RouterHub documents in-flight overdelivery/cap overrun. Application margins remain, but strict $20 vendor liability is not verified; obtain a bounded contract/control or explicit owner disposition |
+| P0 | Production operations/privacy | Approve production costs and schedule deletion/retention worker with alerts; finalize model terms, finite vendor retention, controller/privacy/support URLs and App Privacy answers |
+| P0 | Distribution | Paid Apple team, bundle availability, EAS/App Store project, signing approval, candidate upload authorization, metadata and one consolidated TestFlight acceptance |
+| P1 | Public registration / dependencies | Test SMTP limits and global enrollment/abuse controls before enabling public registration. CAPTCHA is not integrated. Existing moderate findings/Doctor warning retain previous status; no dependency changes in this batch |
+| P2 | Later expansion | No memory, integrations, subscriptions, Android, cloud sync or redesign; feature freeze remains |
+
+Temporary staging hosting recommendation is now **$0** (Render Free + Supabase Free), replacing the prior paid always-on staging proposal. Production integrated baseline ~$32/month plus cron minimum$1, with AI/domain/email/overages separate. Render PG alternative still needs Supabase Auth and provides no direct authentication replacement.
+
+---
+# Batch 3 current release status — 25 December 2026
+
+**Local infrastructure preparation validated; not ready for App Store submission.** Accepted Batch2 base is `5223bc3`; this batch is uncommitted on the same release branch. No public deployment, signing, purchase or upload.
+
+- **433 Node + 3 Python tests passed**, both TypeScript checks and gateway compilation passed. Existing simulator rows/settings/ledger exactly preserved. Docker daemon unavailable; image validation remains blocked. No fresh Maestro/native/physical pass claimed. See RELEASE_BATCH3_VALIDATION.md.
+- Prepared isolated staging/production Render/EAS configuration, dry-run-first deployment automation, guarded transactional launch-policy setup and Docker allowlist. Five admitted cloud requests/user/UTC day; combined $20 planning ceiling with10% margin split $17.50production/$0.50staging. Gateway remains disabled; approved prices/provider hard-cap verification required.
+- Recommended hosting: Render Starter + Supabase Pro Singapore, ~$32/month production or ~$49 including separate always-on staging, plus AI/domain/email/taxes/overages. Comparison, source links and consolidated owner decisions: RELEASE_INFRASTRUCTURE_BATCH3.md.
+
+| Priority | Current remaining item | Next action |
+|---|---|---|
+| P0 | Account deletion and truthful retention/privacy | Approve and implement in-app deletion initiation, durable processing and finite retention; sign-out is not deletion. Finalize provider/model terms and controller/support URLs. See RELEASE_PRIVACY_BATCH3.md |
+| P0 | Hosted security and billing acceptance | Approve accounts/costs/regions, custom SMTP, invitation versus public enrollment; validate real auth, revocation, database failure, spend caps and recovery before enablement |
+| P0 | Signed distribution and App Store assets | Confirm paid Team, permanent identifier, App Store Connect/Expo projects; authorize signing/upload separately; finalize privacy/metadata and one consolidated TestFlight session |
+| P1 | Operational confidence | Run prepared Docker validation and image scan; configure alerts, backup restore drill, retention jobs and uncertain-request handling. Three moderate findings/Doctor warning remain as previously recorded |
+| P2 | Post-launch scale | Defer higher throughput and optional enhancements; no memory, subscriptions, sync, Android or redesign |
+
+Production identifier recommendation remains `com.amitdhanik.lifepilot`, subject to availability and owner approval; `.dev` installation/data unchanged. Staging uses a distinct candidate `.staging` identifier. Exact metadata/checklists: RELEASE_STORE_METADATA.md and RELEASE_DISTRIBUTION_STEPS.md. December26 submission is contingent on evidence, not guaranteed by these local results.
+
+---
 # Production release hardening — Batch 2, 21 December 2026
 
 **Local security foundation implemented; App Store submission remains blocked by hosted and signed-build acceptance.** See RELEASE_BATCH2_VALIDATION.md for current results and backend/RELEASE.md for deployment/recovery instructions. Historical Batch 1 text below is retained as evidence, not current authorization or status.
